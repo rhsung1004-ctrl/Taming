@@ -2393,8 +2393,8 @@ def finish3(name, highs, low_parts, extras=(), size='auto', cage=0.006, cage_rea
 BLOCK3_MOSS = (0.0113, 0.0246, 0.0065)
 BLOCK3_GRIME = (0.17, 0.135, 0.105)
 BLOCK3_MOSS_LATE = (0.018, 0.028, 0.0125)     # paint3 뒤에 얹는 덧칠(gain 을 받지 않음)용 이끼 색 — 최종 명도 0.2 안팎
-BLOCK3_PAINT = dict(moss=0.85, moss_patch=2.6, moss_low=0.55, moss_low_h=0.7, dirt=0.55, dirt_h=0.4, streaks=0.7, edge=1.0,
-                    edge_w=0.022, edge_gain=0.9, piece_var=0.55, piece_val=0.15, grime=0.85, grime_h=0.16, cavity=0.85, ao=0.45,
+BLOCK3_PAINT = dict(moss=0.95, moss_patch=2.6, moss_low=0.55, moss_low_h=0.7, dirt=0.55, dirt_h=0.4, streaks=0.7, edge=1.0,
+                    edge_w=0.022, edge_gain=0.8, light=0.6, piece_var=0.55, piece_val=0.15, grime=0.85, grime_h=0.16, cavity=0.85, ao=0.45,
                     stains=0.5, lichen=0.3, lichen_color=(0.22, 0.225, 0.2), contrast=0.2, gain=1.6, hue_var=0.3, shadow=(0.15, 0.11, 0.25),
                     moss_color=BLOCK3_MOSS, grime_color=BLOCK3_GRIME, streaks_cover=0.35)
 # wall_ruin_a 와 다른 값과 까닭 (k7b, wall_ruin_b KIT_FAST 시험 2번 + 정식 1회차 검토 렌더로 맞춤):
@@ -2403,6 +2403,9 @@ BLOCK3_PAINT = dict(moss=0.85, moss_patch=2.6, moss_low=0.55, moss_low_h=0.7, di
 #   이끼는 짙지만 초록으로 읽히게 (최종 sRGB 약 (0.11, 0.19, 0.07), hue 100° 안팎) 덩어리 크게(moss 0.85, moss_patch 2.6), moss_low 0.55
 #   채도 이전 +10% 안이 되게 piece_var 1.0 → 0.55·hue_var 0.5 → 0.3·틈 그늘 덜 파랗게
 #   지의류는 gain 을 곱하면 노란 흰 점(위장무늬)이 되어 0.4 → 0.3·색 (0.42, 0.45, 0.36) → (0.22, 0.225, 0.2)
+#   (메인 세션, 2회차 검토 뒤) 위를 보는 면·윗단이 흰 서리처럼 떴다 (다리 윗돌·납골당 지붕·우물 테두리, 아치 p90 +16%):
+#   paint3 의 light(위에서 비친 듯한 밝기, 기본 1.0)가 gain 1.6 과 겹친 탓 — 게임의 달빛이 윗면을 또 밝힌다.
+#   light 1.0 → 0.6 (가운데 밝기는 그대로, 윗면은 어둡게·아랫단은 밝게), edge_gain 0.9 → 0.8, 이끼 0.85 → 0.95
 
 def paint_block3(name, h, k=1.25, pal='stone', **kw):
     """(k7b) 블록 석조 칠: BLOCK3_PAINT 를 바탕으로 kw 만 바꿔 paint3 를 부른다. h: 물체 높이(m), k: 무늬 크기 배율.
