@@ -11,6 +11,25 @@ blender -b --python-exit-code 1 -P build.py -- <출력> <묶음> [이름,이름|
 - `kit.py` 공통 도구 · `preview.py` 확인 렌더 · `compare.py` 전후 비교 렌더 · `build.py` 실행기 · `atlas.py` 잎 아틀라스
 - `assets_<묶음>.py` 묶음별 소품 정의: `BUILDERS`, `META`, `PREVIEWS`
 - 결과: `<이름>.fbx` (LOD0, LOD1[, LOD2]), `<이름>_albedo.jpg`, `<이름>_normal.png`, `manifest_<묶음>.json`, 미리보기 `_pv_<묶음>_*.png`
+- 저장소에 넣기: `python3 publish.py <빌드 출력 폴더>` → `manifest_<묶음>.json` 을 합친 `manifest.json` 과 모델·텍스처를 `Graveyard` 로 복사
+
+## 묶음과 소품 (지금 manifest.json, 84종)
+
+| 묶음 (`assets_<묶음>.py`) | 수 | 소품 | 지금 저장소 판 |
+| --- | --- | --- | --- |
+| ruins | 11 | altar, arch_ruin, fence, fence_gate, lantern, pillar_a, pillar_b, rubble, stair_ruin, wall_ruin_a, wall_ruin_b | 예전 방식 (v2). wall_ruin_a 는 v3 시범 뒤 이전 판으로 되돌림 |
+| graves | 11 | bone_pile, candles, coffin, grave_cross, grave_obelisk, grave_slab_a, grave_slab_b, grave_slab_c, grave_sunken, grave_tomb, skull | 예전 방식 (v2) |
+| landmarks | 8 | bridge_ruin, cathedral_ruin, crypt, gate_great, statue_angel, statue_reaper, watchtower_ruin, well | 예전 방식 (v2) |
+| nature | 14 | cliff_a, cliff_b, cliff_c, dead_tree_a, dead_tree_b, dead_tree_c, log_fallen, rock_a, rock_b, rock_c, rock_flat, roots, stump, tree_giant | 예전 방식 (v2) |
+| bones | 6 | bone_spike, bones_scatter, dragon_claw, dragon_ribs, dragon_skull, dragon_spine | 예전 방식 (v2) |
+| foliage | 12 | bramble, bush_dead, fern_a, flower_lily, grass_a, grass_b, grass_dead, lotus_glow, mushroom_glow, mushroom_toxic, reed, weeds | 굽지 않는 식물 (잎 아틀라스) |
+| scenes | 16 | banner_torn, brazier, campfire, cart_broken, gallows, hanging_cage, iron_fence, mausoleum_small, obelisk_chained, sarcophagus, shrine_roadside, skeleton_remains, soul_crystal, standing_stone, stone_wall_low, tent_torn | v3 (아래 'scenes 묶음') |
+| clutter | 6 | bones_bits, leaf_litter, mushrooms_glow, pebbles_a, shrub_dry, twigs_a | v3, 지형 detail (아래 'clutter 묶음'. pebbles_a 는 kfix 판) |
+
+- kind: prop 46 · landmark 10 · scatter 8 (= 일반 64) · tree 8 · detail 12 (풀 6 + 땅 잡동사니 6). 광원(META light) 19, 그중 `far` 140 인 등대 빛 5 (brazier, campfire, mausoleum_small, shrine_roadside, soul_crystal).
+- META `detail` 을 적은 것은 scenes 16종뿐이다. 나머지는 이름·tags 로 정한다 (아래 META).
+- `assets_test.py` 는 시험용 묶음이라 manifest 에 없다.
+- 2단계 v3 시범(묘비·바위·고목·블록 석조)의 최종 결정은 작업 보관의 `_decision.json` 에 있다: 15개 모두 "old" (이전 판). 이유는 아래 각 절.
 
 ## 미술 기준 (가장 중요)
 
@@ -113,7 +132,7 @@ finish3("이름", [body], [low], extras=[...], cage=0.006, hard=55)     # size='
 - `finish3(..., flat_hard=화소)` (v3c): 단단한 모서리(= UV 이음매) 둘레 그 폭의 띠를 두 그림 모두 그 섬 안쪽 값으로 다시 메운다(`regrow_hard_band`,
   로그 `FLATHARD`). 옥트리 리메시 원본의 모서리는 복셀 톱니라 광선이 스치며 띠 안에 빗살이 생긴다 — 저폴리 모서리가 단단하니 띠를 지워도 모서리는
   또렷하다. 칠한 모서리 빛(edge)도 함께 지워지므로 모서리 빛이 필요한 석물(묘비)에는 쓰지 않는다. 각진 바위·절벽 6 (2048 기준).
-- **k6 (시범 2회차) 새 도구** — 62종에 그대로 쓴다:
+- **k6 (시범 2회차) 새 도구** — 62종에 넓히려고 만든 것 (시범이 끝내 통과하지 못해 넓히지 않았다. 새 소품·다음 시도에 쓴다):
   - `clean_solid(o, min_thick, …)`: 저폴리 사본을 뜨기 **전에** 형태 검사. 떨어진 조각(연결 성분 부피 `min_vol`·가장 큰 것의 `rel_vol` 미만)을 지우고,
     표면 점마다 안쪽 두께 < `min_thick` 이고 두 면이 마주보는(날 사이각 57° 미만) 얇은 판·날·가시를 무리 지어 볼록 껍질로 잘라낸다.
     두툼하게 넓은 무리(맞닿은 두 덩어리의 목)는 건너뛴다(`max_span`, 로그 `CLEANSKIP`). 로그 `CLEAN … thin_before/after % … vol`.
@@ -181,7 +200,12 @@ finish3("이름", [body], [low], extras=[...], cage=0.006, hard=55)     # size='
 - **(k6) 채도만 낮춘 회색 돌**: 밝기 평균이 같아도 보라 월드 조명 아래 이웃 이전 소품(파랑 보라)보다 희게 떠 '깨끗해' 보인다 → 회청색(파랑 치우침 0.05~0.08).
 - **(k6) 깊은 골만 아주 검게(hcav 0.85, 거의 검정)**: 짧은 가로 골이 구멍 점(얼굴 무늬)으로 읽힌다 → 0.7, 덜 검게.
 
-### 블록 석조 묶음 v3 (k7b): wall_ruin_a 레시피를 넓힌 것
+### 블록 석조 묶음 v3 (k7b): wall_ruin_a 레시피를 넓힌 것 — 통과 못 함, 11종 모두 이전 판
+
+- 상태 (2026-11-29, 3회차까지): ruins 5종·landmarks 6종 모두 '이전 판보다 확실히 낫다'가 아니어서 "old". 레시피를 낸 wall_ruin_a 도 kfix·kr4 뒤 "old" (아래 kfix 절).
+  원인: (1) paint3 마지막 배율 gain × pivot^−contrast (contrast 0.2·gain 1.6 → 2.54 배) 때문에 이끼 없는 맨 돌·윗면이 흰 서리·라벤더 막처럼 떴다.
+  (2) 이전 판이 나아 보이는 큰 까닭은 색이 아니라 블록 면의 깎은 금·깨짐·홈이다 (알베도 hf 이전 0.07~0.085, 새 판 0.01~0.03). 칠로는 메우지 못한다.
+  다시 한다면 형태(STONE3 carve 에 블록 면 금·모서리 깨짐)부터. 아래는 그때 쓴 레시피 기록이다.
 
 - 대상: ruins 의 wall_ruin_b·arch_ruin·stair_ruin·pillar_a·pillar_b, landmarks 의 crypt·cathedral_ruin·bridge_ruin·watchtower_ruin·gate_great·well
   (돌 부분만. 쇠문·쇠창살·나무 들보·밧줄·두레박은 이전 칠 그대로 같은 텍스처에 굽는다).
@@ -197,11 +221,11 @@ finish3("이름", [body], [low], extras=[...], cage=0.006, hard=55)     # size='
   발광 부품만 남기고 덩굴은 뺀다 (예전 `finish_lm` 과 같은 규칙). 텍스처는 `size='auto'` 규칙 (가장 긴 변 1.5 m 이상 2048).
 - 큰 랜드마크는 2048 한 장이라 텍셀이 낮다 (수십 px/m). 근접은 Unity 디테일 재질 stone 이 받친다 (META 에 detail 이 없어도 이름·tags → stone).
 
-### 묘비·석물 묶음 v3 (k7a): grave_slab_a 칠 3회차 — 아직 통과 못 함, B 묶음은 코드만
+### 묘비·석물 묶음 v3 (k7a): grave_slab_a 칠 3회차 — 통과 못 함 (kfix 4회차도), B 묶음은 코드만
 
 - 상태 (2026-11-29): grave_slab_a 를 두 번 빌드했지만 (A1·A2) 기준을 다 넘지 못해 B 묶음(grave_slab_b·c, grave_cross, grave_obelisk,
   grave_tomb, grave_sunken, altar)은 **빌드하지 않았다**. 코드(GRAVE3 조각 층 + `paint_grave3` + 뒷면 금)는 들어 있고 미리보기로 돌아가는 것만 확인했다.
-  월드에는 이전 판(kit_out)을 쓴다 (`_decision.json` 의 "fix").
+  월드에는 이전 판(kit_out)을 쓴다 (`_decision.json` 은 "fix" 였다가 kfix 4회차·독립 검토 kr4 뒤 "old" 로 확정).
 - 형태: 앞면은 다듬어 매끈하게(결은 칠의 tooling), 뒷면은 칸 없는 잡음 굴곡 + 잔 알갱이 + **실제 V 홈 금** (`face_cracks()` / grave_slab_a 는
   금 6줄 + 얇은 떨어짐 3). chisel·pits 층(보로노이 칸)은 쓰지 않는다 — 뒷면 달빛에서 거북등 판·리벳 박은 철판이 됐다 (k6r).
   사방이 보이는 것(오벨리스크·석관·제단)은 `GRAVE3(k, face=None)`.
@@ -248,12 +272,14 @@ finish3("이름", [body], [low], extras=[...], cage=0.006, hard=55)     # size='
 
 독립 검토 kr3 이 "fix"·needs_work 로 돌린 셋을 고쳤다. 모든 판단은 Blender Cycles 로 월드 룩을 흉내 낸 렌더로 했다 (Unity 미실행).
 
-- **wall_ruin_a → "v3" (빌드 없음).** 채도 0.278·파랑 치우침 0.103 이 이전 판(0.212·0.077) +10%·+0.02 를 넘어 예배당 장면에서 파란 새 벽돌로 떴다.
+- **wall_ruin_a → 후처리 뒤 "v3" 로 했다가, 독립 검토 kr4 에서 "old" 로 되돌렸다 (최종: 저장소는 이전 판).** 처음 문제: 채도 0.278·파랑 치우침 0.103 이 이전 판(0.212·0.077) +10%·+0.02 를 넘어 예배당 장면에서 파란 새 벽돌로 떴다.
   굽은 알베도에 후처리만 걸었다 (선형 공간): 채도 25% 덜기(휘도 쪽으로 섞기, `tone_final(sat=0.75)` 과 같은 식) → 감마 0.97 (어두운 쪽만 살짝 올림)
   → sRGB 휘도 0.62 위를 부드럽게 누름 (`l' = 0.62 + (l−0.62) / (1 + (l−0.62)/0.06)`, 색 비율 유지).
   결과: UV 채도 0.220, 파랑 0.080, 명도 0.350 (이전 0.372), lum>0.7 0%. 장면 벽 영역 채도·파랑이 이전 판과 같다 (0.324/0.144 ↔ 0.321/0.140).
   **주의:** 코드(assets_ruins.py)는 그대로라 wall_ruin_a 를 다시 빌드하면 파란 판이 나온다. 다시 빌드하면 위 후처리를 다시 걸거나,
   칠 끝에 `tone_final(m, sat=0.75)` 을 넣고 확인한다.
+  kr4 가 되돌린 까닭: 블록 윤곽은 또렷해졌지만 무너진 윗부분이 반듯한 덮개돌 줄이 됐고, 2~3 m 면이 구름 얼룩·파랑 보라 얼룩으로 흐리다 (알베도 hf 0.029, 이전 0.085).
+  뒤 그늘 R3 평균 −12.7% 로 ±10% 를 넘고, 이웃 블록 석조 11종(모두 이전 판)과 결이 어긋난다.
 - **grave_slab_a 4회차 → 여전히 "old".** `assets_graves.py` 의 `GRAVE_A_KFIX = True` 분기 (False 면 k7a A2 그대로):
   - 형태: 폭·깊이가 줄어드는 금 + 갈라진 가는 금 (`crack_tree` → `engrave_tree`, 굵은 금 둘 + 가는 금 셋), 가장자리가 불규칙한 얕은 떨어짐 여섯
     (`spall_soft` — 윤곽 22점 반지름을 잡음으로 흔든 커터, `spall` 의 곧은 변 다각형 대신), 앞면 칸 없는 잡음 굴곡·잔 알갱이 (coarse 층이라 'hgt' 칠에 안 들어감).
@@ -317,7 +343,7 @@ blender -b --python-exit-code 1 -P build.py -- <출력> scenes [이름,이름|al
 | brazier (k4fix) | 1.00 × 1.00 × 1.43 | 5,312 / 4,310 (불 혀 늘어남) | 1024 | 469 | 0.2 / 1.4 / 0.3 MB |
 | campfire | 1.35 × 1.28 × 0.47 | 2,021 / 1,520 | 1024 | 570 | 0.2 / 1.2 / 0.1 MB |
 | sarcophagus (k4fix) | 2.70 × 1.24 × 1.08 | 2,245 (LOD1 없음, 본체 975) | 2048 | 411 | 0.6 / 3.8 / 0.2 MB |
-| skeleton_remains (k4fix) | 2.02 × 0.88 × 0.44 | 7,102 / 2,539 | 1024 (가장 긴 변 2 m 지만 뼈 겉넓이가 작아 1024) | 482 | 0.3 / 1.4 / 0.5 MB |
+| skeleton_remains (k4fix) | 2.02 × 0.88 × 0.44 | 7,099 / 2,539 | 1024 (가장 긴 변 2 m 지만 뼈 겉넓이가 작아 1024) | 482 | 0.3 / 1.4 / 0.5 MB |
 
 합계 약 32.6 MB (k4fix 뒤). 돌담 텍셀 271 은 중간 목표(350)보다 낮다 — 돌 수백 개의 틈이 섬을 잘게 나눠 uv_fill 0.44. 1~2 m 근접은 디테일 맵(stone)이 맡는다.
 
@@ -376,7 +402,7 @@ UV 섬 안쪽 알베도 (sRGB): 평균 명도 0.357 → 0.317, p90 0.560 → 0.4
 | gallows | 교수대 (기둥 둘 + 가로대 + 올가미) | 3.6 · 1.8 · 4.8 | `timber`(썩은 끝·이 빠진 각재) 30여 개를 `union` 한 깨끗한 저폴리 → `wood_carve`(되붙이는 리메시 + 결 방향 갈라짐 `WOOD_BEAM`, 결 안내 = 각재 축마다 `grain_guide_segs`). 왼쪽 기둥 머리가 가로대 위로 솟고(비대칭), 뒤 버팀목 하나 부러짐, 사다리(가로장 빠짐)·쓰러진 의자. 밧줄은 `rope_pair`(저폴리 8각 관 + 꼬인 가닥 원본), 이음 꺾쇠는 쇠 |
 | hanging_cage | 매달린 새장 (기둥·팔·새장 한 덩어리) | 2.0 · 1.0 · 3.6 | 네모 쇠기둥(공 머리·창촉) + 끝이 말린 팔 + 소용돌이 받침쇠, `chain_links` 사슬, 술통꼴 새장(창살 10, 문은 바깥으로 젖혀짐, 창살 하나 휨), 바닥 해골·뼈, 갇힌 혼 = 한 밑동에서 오르는 `flame_lick(Glow_Soul)` 넷 + 불씨 + 빛알. 발치 돌무더기는 돌마다 `carve(octree)`, 저폴리는 사본 union − 기둥 자리 |
 | cart_broken | 부서진 짐수레 | 3.4 · 1.8 · 1.5 | 짐칸·판자·말뚝·끌채 `timber` + 바퀴 `wheel`(남은 테 조각을 이어진 구간마다 고리 하나 `annulus_y` + 살 + 바퀴통 + 쇠테), 굴대 축으로 18도 고꾸라지고 −Y 로 4도 기울었다. 앞 바퀴는 테 둘·살 셋 빠져 주저앉음, 뒷판은 경첩 하나에 늘어짐, 끌채 하나 부러져 땅에, 짐칸에 쇠테 술통. `WOOD_PLANK` 결 |
-| mausoleum_small | 작은 납골당 (랜드마크, 문 안 빛) | 4.4 · 5.2 · 4.8 | 석관과 같은 석물 방식(2~4 cm 씩 겹친 상자 `union` → 현관 아치·안쪽 방·박공 우묵면 `cut` → 큰 깨짐 → 저폴리 사본 → 줄눈·지붕 돌판 이음·비문·박공 날개 해골·금 V 홈 → `carve(0.012, 금·잔 구멍만)`). 깊은 아치 현관 안에 쇠창살 문 두 짝(하나 열림, 하나 처짐), 안쪽 제단 단지에 영혼불. 광원 (0, −2.4, 1.6) 은 아치 안 |
+| mausoleum_small | 작은 영묘 (랜드마크, 문 안 빛) | 4.4 · 5.2 · 4.8 | 석관과 같은 석물 방식(2~4 cm 씩 겹친 상자 `union` → 현관 아치·안쪽 방·박공 우묵면 `cut` → 큰 깨짐 → 저폴리 사본 → 줄눈·지붕 돌판 이음·비문·박공 날개 해골·금 V 홈 → `carve(0.012, 금·잔 구멍만)`). 깊은 아치 현관 안에 쇠창살 문 두 짝(하나 열림, 하나 처짐), 안쪽 제단 단지에 영혼불. 광원 (0, −2.4, 1.6) 은 아치 안 |
 | shrine_roadside | 길가 사당 (감실에 작은 빛) | 1.3 · 1.0 · 2.2 | 받침돌 + 위로 좁아지는 돌기둥 + 앞을 향한 박공 돌지붕(꼭지돌), 둥근 감실(돌 그릇 + `Glow_Soul`), 감실 테두리 홈, 아래 닳은 비문 두 줄(`rune_strokes`), 받침 위 해골·조약돌·초 |
 | obelisk_chained | 사슬 오벨리스크 | 1.5 · 1.5 · 4.6 | 두 단 받침 + 위로 좁아지는 기둥 + 끝이 깨진 피라미드 머리(1.5도 기울기). 2.9 m 쇠 목테에서 사슬 셋이 받침 모서리 쇠고리로 내려가고 하나는 끊겨 늘어졌다, 1.75 m 에 느슨히 감은 사슬 + 자물쇠. 앞면 닳은 글자 줄(`rune_strokes`)·금, 목테 아래 녹물 |
 | tent_torn | 찢긴 천막 | 3.6 · 3.0 · 2.4 | 장대 둘 + 마룻대(뒤 장대가 기울어 처짐), 천 = `_sheet` 를 펼친 좌표(마룻대 방향 × 경사)에서 찢고 → 천막 모양으로 굽힘(처짐·세로 주름·찢긴 자락이 들림). 앞 경사면은 아랫단에서 마룻대 가까이까지 V 자로 찢김, 뒤는 구멍 하나 + 갈라진 틈, 박공 천, 밧줄·말뚝, 안에 깔개·나무 상자 |
@@ -389,15 +415,15 @@ UV 섬 안쪽 알베도 (sRGB): 평균 명도 0.357 → 0.317, p90 0.560 → 0.4
 | 이름 | 크기 m | 삼각형 LOD0 / LOD1 | 텍스처 | 텍셀 px/m | 굽기 steep | albedo / normal / fbx |
 | --- | --- | --- | --- | --- | --- | --- |
 | gallows | 3.56 × 1.83 × 4.72 | 4,942 / 2,519 | 2048 | 272 | 3.74% (저장 2.42%, 가로대에 감긴 밧줄 밑·꺾쇠 밑) | 0.5 / 3.5 / 0.3 MB |
-| hanging_cage | 2.21 × 0.93 × 3.74 | 6,936 / 4,125 | 2048 | 518 | 1.63% | 0.6 / 4.0 / 0.5 MB |
+| hanging_cage (k5fix, 다시 설계) | 1.88 × 0.97 × 3.89 | 8,596 / 4,973 | 2048 | 427 | 1.32% | 0.7 / 3.9 / 0.6 MB |
 | cart_broken | 3.33 × 1.92 × 1.61 | 4,419 / 2,256 | 2048 | 330 | 2.90% (저장 1.38%) | 0.8 / 4.6 / 0.4 MB |
-| mausoleum_small | 4.49 × 5.56 × 4.92 | 6,279 / 5,257 | 2048 | 133 | 0.67% | 0.6 / 3.5 / 0.5 MB |
+| mausoleum_small (k5fix) | 4.82 × 5.57 × 4.96 | 6,604 / 5,465 | 2048 | 144 | 0.75% | 0.6 / 4.1 / 0.5 MB |
 | shrine_roadside | 1.28 × 1.00 × 2.29 | 2,218 / 1,645 | 2048 | 528 | 0.35% | 0.5 / 3.5 / 0.2 MB |
-| obelisk_chained | 1.50 × 1.50 × 4.65 | 7,488 / 3,780 | 2048 | 374 | 3.80% (저장 3.19%, 쇠 목테 밑·사슬 고리) | 0.7 / 4.4 / 0.6 MB |
-| tent_torn | 3.82 × 3.05 × 2.42 | 10,224 / 5,154 | 2048 | 260 | 2.86% (저장 2.92%, 천막 안 나무 상자 판자끼리 맞닿은 곳·박공 천 겹침) | 0.5 / 3.8 / 0.7 MB |
+| obelisk_chained (k5fix) | 1.50 × 1.50 × 4.69 | 7,416 / 3,744 | 2048 | 385 | 3.70% (저장 3.26%, 쇠 목테 밑·사슬 고리) | 0.6 / 4.5 / 0.6 MB |
+| tent_torn (k5fix) | 3.87 × 3.06 × 2.42 | 8,820 / 4,452 | 2048 | 259 | 3.43% (저장 3.51%, 천막 안 나무 상자 판자끼리 맞닿은 곳·박공 천 겹침) | 0.5 / 3.9 / 0.6 MB |
 
-합계 약 34.6 MB. 텍셀이 목표보다 낮은 것: 납골당 133 (큰 구조물 200 — 겉넓이 128 m² 라 2048 에 다 들어가지 않는다), 교수대 272·천막 260·수레 330 (중간 350 —
-가는 각재·천 섬이 많아 uv_fill 0.38~0.69). 1~2 m 근접은 디테일 맵(stone·wood)이 맡는다. 천막 LOD0 10,224 는 중간 예산(9,000)을 14% 넘는다 — 천 저폴리를 줄이지 않았기 때문 (아래).
+합계 약 34.6 MB (k5fix 표시는 독립 검토 k5r 뒤 고쳐 다시 빌드한 값 = 지금 manifest). 텍셀이 목표보다 낮은 것: 납골당 144 (큰 구조물 200 — 겉넓이 128 m² 라 2048 에 다 들어가지 않는다), 교수대 272·천막 259·수레 330 (중간 350 —
+가는 각재·천 섬이 많아 uv_fill 0.38~0.69). 1~2 m 근접은 디테일 맵(stone·wood)이 맡는다. 천막 LOD0 은 k5 의 10,224 (중간 예산 9,000 의 +14%) 에서 k5fix 에 8,820 으로 줄였다.
 
 지킬 것 (2차에서 겪은 것):
 - **상자 부품을 면이 딱 맞닿게 놓고 `union` 하지 않는다**: 받침 윗면 = 몸 밑면(z 0.24), 몸 윗면 = 처마 띠 밑면처럼 맞닿은 면을 EXACT union 이 지우지 못해
@@ -490,8 +516,10 @@ META 에 월드 생성기용 권장값을 더 적는다 (Unity 도구는 모르�
 ```python
 META = {
   "grave_slab_a": {
-    "kind": "prop",          # prop: 게임 오브젝트로 배치 / tree: 지형 나무 인스턴스(Y축 회전만, 대량) / detail: 지형 풀(대량, 콜라이더 없음) / landmark: 큰 구조물
-    "tags": ["grave"],       # 배치 규칙용: grave, ruin, nature, rock, cliff, foliage, bone, light, landmark, swamp, path
+    "kind": "prop",          # prop: 게임 오브젝트로 배치 / scatter: 작은 흩뿌림(해골·초·꽃, prop 과 같은 프리팹, 둘레 풀을 조금 넓게 걷음)
+                             # / tree: 지형 나무 인스턴스(Y축 회전만, 대량) / detail: 지형 풀·땅 잡동사니(대량, 콜라이더 없음) / landmark: 큰 구조물
+    "tags": ["grave"],       # 배치 규칙용: nature, grave, ruin, light, landmark, foliage, bone, path, rock, clutter, swamp, camp, cliff, forest,
+                             #   execution, ritual, field, battle, crystal, stone, wall (지금 manifest 에 쓰인 것)
     "collider": "box",       # mesh / box / capsule / none
     "footprint": 0.6,        # 배치 간격 반지름 (m)
     "sink": 0.04,            # 땅에 묻는 깊이 (m)
@@ -500,15 +528,18 @@ META = {
     "scale": [0.9, 1.2],     # 무작위 크기 범위
     "cull": 0.012,           # LOD 컬링 화면 높이 비율 (작은 것 0.02, 큰 것 0.003)
     "shadows": true,
-    "light": {"offset": [0.5, 0, 2.28], "color": [0.62, 0.35, 1.0], "intensity": 9, "range": 9},  # 선택: 발광 부품 자리에 점광원
+    "light": {"offset": [0.5, 0, 2.28], "color": [0.62, 0.35, 1.0], "intensity": 9, "range": 9},  # 선택: 발광 부품 자리에 점광원.
+                             #   선택 키 "far": 140 = 등대 빛 (Unity 가 LightCullDistance 를 붙여 그 거리에서 끈다. 화로·모닥불·영혼 수정·길가 사당·작은 영묘)
     "detail": "stone",       # 선택: Unity Main 재질의 근접 디테일 — stone / wood / bone / metal / none
   },
 }
 ```
 
-`detail` 을 빼면 Unity 도구가 이름 → tags 순으로 정한다 (`NecroProps.DetailKindFor`):
-이름에 mushroom·lotus·candle → none, lantern·iron·cage·chain → metal, bone·skull·dragon·rib·spine·claw → bone,
-tree·stump·log·root·coffin·cart·plank → wood, grave·ruin·rock·cliff·statue·pillar·wall·stair·altar·crypt·tomb·obelisk·rubble → stone.
+`detail` 을 빼면 Unity 도구가 이름 → tags 순으로 정한다 (`NecroProps.DetailKindFor`, `Assets/_Necro/Scripts/Editor/NecroWorldImport.cs`):
+META `detail` 이 stone·wood·bone·metal·none 이면 그것 (모르는 값이면 경고 후 아래 규칙). `kind: detail`(지형 풀·땅 잡동사니) → none.
+이름에 mushroom·lotus·candle → none, lantern·iron·cage·chain·anvil·sword·bell → metal, bone·skull·dragon·rib·spine·claw·skeleton → bone,
+tree·stump·log·root·coffin·cart·plank·wood·branch·barrel·crate → wood, grave·ruin·rock·cliff·statue·pillar·wall·stair·altar·crypt·tomb·obelisk·rubble → stone.
 이름으로 못 정하면 tags: bone → bone, rock·cliff·grave·ruin·landmark → stone, nature → wood, 그 밖에는 stone.
+(지금 scenes 16종만 META 에 detail 이 있다: 쇠 = brazier·hanging_cage·iron_fence, 나무 = banner_torn·cart_broken·gallows·tent_torn, 뼈 = skeleton_remains, 나머지 돌.)
 재료가 섞인 소품은 겉넓이가 큰 쪽으로 적는다 (돌 기둥 + 쇠창살인 fence 는 stone). 잔무늬 텍스처는 `python3 Tools/BlenderKit/detailtex.py` 로 만든다
 (`Assets/_Necro/Art/Materials/Detail/detail_<종류>_albedo.png`·`_normal.png`, 이어 붙는 1024, 한 장 = 실제 0.6~0.9 m).

@@ -866,7 +866,7 @@ namespace Necro.EditorTools
         // 월드 생성기(Tools/WorldGen/cliffskin.py)가 걸어 다니는 범위에서 보이는 가파른 면을 옆에서 투영한 UV 의 메쉬 조각으로 내보낸다
         // (규격: Tools/WorldGen/SPEC.md '산 벽 덮개'). 덮개는 지형 앞 0.35~3 m 에 지층 턱·처마·절리 요철을 띠고, 가장자리는 지형 속에 묻힌다.
         // 재질은 URP Lit (지형 바위 층 텍스처를 옆에서 붙이고, 지층 밝기 띠를 Detail Albedo ×2 로 곱한다). 충돌체는 없다 (걷기·탈출은 지형 충돌체 그대로).
-        // 파일이 없으면 (예전 데이터) 조용히 건너뛴다.
+        // 파일이 없으면 (예전 데이터) 조용히 건너뛴다. 읽지 못하거나 칸·정점 수가 어긋나면 덮개 없이 만들고 경고만 남긴다.
         public const string CliffFile = "cliffs.bin";
         const string CliffMeshPath = GeneratedFolder + "/CliffSkin.asset";       // 조각 메쉬 모음 (하위 에셋, 다시 만들 때 통째로 바꾼다)
         const string CliffStrataPath = GeneratedFolder + "/CliffStrata.asset";   // 지층 밝기 띠 (선형 색, 128 = ×1)
@@ -947,6 +947,7 @@ namespace Necro.EditorTools
                         lv.diags = br.ReadBytes(nb);
                         lv.verts = br.ReadBytes(lv.nverts * 8);
                         if (lv.verts.Length != lv.nverts * 8) throw new InvalidDataException("파일이 중간에 끊겼어요 (조각 " + c + ")");
+                        CheckCliffLevel(lv, c, L);
                         ch.levels[L] = lv;
                     }
                     cd.chunks.Add(ch);
@@ -956,6 +957,29 @@ namespace Necro.EditorTools
         }
 
         static bool Bit(byte[] b, int k) { return (b[k >> 3] & (1 << (k & 7))) != 0; }
+
+        // 칸 비트로 센 칸·정점 수가 머리 값(nquads·nverts)과 같은지 읽을 때 미리 본다. 메쉬를 만들 때(CliffMesh) 어긋남을 처음 알면
+        // 월드 만들기 전체가 오류로 멈추므로, 여기서 걸러 BuildCliffs 가 '덮개 없이 + 경고' 로 넘어가게 한다
+        static void CheckCliffLevel(CliffLevel lv, int c, int L)
+        {
+            if (lv.ni < 1 || lv.nj < 1) throw new InvalidDataException("격자 크기가 이상해요 (조각 " + c + " LOD" + L + ")");
+            int ni = lv.ni, nj = lv.nj, nqi = ni - 1, nqj = nj - 1;
+            int nb = (nqi * nqj + 7) / 8;
+            if (lv.quads.Length != nb || lv.diags.Length != nb) throw new InvalidDataException("파일이 중간에 끊겼어요 (조각 " + c + ")");
+            var used = new bool[ni * nj];
+            int nq = 0, nv = 0;
+            for (int j = 0; j < nqj; j++)
+                for (int i = 0; i < nqi; i++)
+                {
+                    if (!Bit(lv.quads, j * nqi + i)) continue;
+                    nq++;
+                    used[j * ni + i] = true; used[j * ni + i + 1] = true;
+                    used[(j + 1) * ni + i] = true; used[(j + 1) * ni + i + 1] = true;
+                }
+            for (int k = 0; k < used.Length; k++) if (used[k]) nv++;
+            if (nq != lv.nquads || nv != lv.nverts)
+                throw new InvalidDataException("칸·정점 수가 칸 비트와 맞지 않아요 (조각 " + c + " LOD" + L + ": 칸 " + nq + " / " + lv.nquads + ", 정점 " + nv + " / " + lv.nverts + ")");
+        }
 
         // 8면체 2 바이트 → 단위 법선 (cliffskin._oct 의 반대)
         static Vector3 OctNormal(sbyte ox, sbyte oy)
@@ -1164,13 +1188,17 @@ namespace Necro.EditorTools
             {
                 if (c % 20 == 0) Progress("산 벽 덮개 " + c + " / " + cd.chunks.Count, 0.58f + 0.02f * c / Mathf.Max(1, cd.chunks.Count));
                 var ch = cd.chunks[c];
+                int firstL = Mathf.Clamp(ch.first, 0, ch.levels.Length - 1);
+                bool any = false;
+                for (int L = firstL; L < ch.levels.Length; L++) if (ch.levels[L].nquads > 0) any = true;
+                if (!any) continue;                                 // 그리는 LOD 가 모두 빈 조각 (생성기가 남긴 것): 빈 오브젝트를 만들지 않는다. 이름 번호는 파일 순서 그대로
                 var go = new GameObject("Cliff_" + c);
                 go.transform.SetParent(root, false);
                 go.transform.localPosition = ch.center;
                 GameObjectUtility.SetStaticEditorFlags(go, flags);
                 var lods = new List<LOD>();
                 bool counted = false;
-                for (int L = Mathf.Clamp(ch.first, 0, ch.levels.Length - 1); L < ch.levels.Length; L++)
+                for (int L = firstL; L < ch.levels.Length; L++)
                 {
                     var lv = ch.levels[L];
                     float h = cd.lodSize / (LodScreenK * cd.lodEnd[L]);
@@ -1233,7 +1261,8 @@ namespace Necro.EditorTools
                 BuildCliffs(w, warnings, st);
                 EditorSceneManager.MarkSceneDirty(scene);
                 EditorSceneManager.SaveScene(scene);
-                Debug.Log("[Necro] 산 벽 덮개를 다시 만들었어요: " + st.cliffChunks + "조각, 가장 고운 LOD 삼각형 " + st.cliffTris.ToString("N0"));
+                if (st.cliffChunks > 0) Debug.Log("[Necro] 산 벽 덮개를 다시 만들었어요: " + st.cliffChunks + "조각, 가장 고운 LOD 삼각형 " + st.cliffTris.ToString("N0"));
+                else Debug.LogWarning("[Necro] 산 벽 덮개를 만들지 못했어요 (까닭은 아래 경고)");
             }
             finally { EditorUtility.ClearProgressBar(); }
             if (warnings.Count > 0) Debug.LogWarning("[Necro] 산 벽 덮개 경고\n" + string.Join("\n", warnings.ToArray()));

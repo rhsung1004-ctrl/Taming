@@ -112,33 +112,33 @@
   },
   {
    "asset": "pebbles_a",
-   "maxPerCell": 0.9,
-   "minScale": 1.0,
-   "maxScale": 1.9
+   "maxPerCell": 2.5,
+   "minScale": 1.1,
+   "maxScale": 2.2
   },
   {
    "asset": "twigs_a",
-   "maxPerCell": 0.8,
+   "maxPerCell": 1.6,
    "minScale": 0.9,
    "maxScale": 1.5
   },
   {
    "asset": "bones_bits",
-   "maxPerCell": 0.6,
+   "maxPerCell": 1.4,
    "minScale": 1.0,
    "maxScale": 1.6
   },
   {
    "asset": "leaf_litter",
-   "maxPerCell": 0.9,
+   "maxPerCell": 2.0,
    "minScale": 0.9,
    "maxScale": 1.6
   },
   {
    "asset": "shrub_dry",
-   "maxPerCell": 0.5,
-   "minScale": 0.95,
-   "maxScale": 1.75
+   "maxPerCell": 1.0,
+   "minScale": 1.1,
+   "maxScale": 2.1
   },
   {
    "asset": "mushrooms_glow",

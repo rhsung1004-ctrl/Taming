@@ -21,8 +21,9 @@ Assets/_Necro/Art/World/Ch1/
     world.json                전체 설명 (아래)
     height.r16                높이: uint16 리틀엔디언, 2049 × 2049, 행 = Z(남→북), 열 = X(서→동). 0~65535 → 0~world.height m
     splat_0.png, splat_1.png  지형 층 무게 RGBA (층 0~3, 4~7). 2048 × 2048. PNG 맨 윗줄 = 북쪽 끝
-    detail_0.png, detail_1.png 풀 밀도 RGBA (풀 종류 0~3, 4~7). 2048 × 2048 (1m 칸). 0~255 → 칸당 0~maxPerCell 개
-    detail_2.png              땅 잡동사니 밀도 RGBA (details 8~11: 작은 돌·잔가지·뼈 조각·마른 잎 …). details 가 8 개 넘을 때만 있다
+    detail_0.png, detail_1.png 풀·땅 잡동사니 밀도 RGBA (details 0~3, 4~7). 2048 × 2048 (1m 칸). 0~255 → 칸당 0~maxPerCell 개
+                              (지금: detail_0 = grass_a·grass_b·grass_dead·fern_a, detail_1 = weeds·reed·pebbles_a·twigs_a)
+    detail_2.png              details 8~11 밀도 RGBA (지금: bones_bits·leaf_litter·shrub_dry·mushrooms_glow). details 가 8 개 넘을 때만 있다
                               화소 정렬: splat/detail 화소 (열 i, 아래에서 j 번째 줄) = 높이 격자점 (x = i, z = j) 의 값.
                               Unity 도구는 알파맵을 그 위치에서 읽고, 풀 칸 c([c, c+1) m)는 화소 c, c+1 (가로·세로 넷)의 평균을 쓴다
     trees.json                지형 나무 인스턴스
@@ -106,10 +107,11 @@ Assets/_Necro/Art/World/Ch1/
 
 `Assets/_Necro/Art/Environment/Graveyard/manifest.json` — `Tools/BlenderKit/build.py` 가 묶음별로 만든 `manifest_<묶음>.json` 을 합친 것.
 `python3 Tools/BlenderKit/publish.py <빌드 출력 폴더>` 가 manifest_<묶음>.json 을 합쳐 manifest.json 으로 쓰고, 모델·텍스처·foliage_atlas.png 를 이 폴더로 복사한다.
-`{ "이름": {"name", "group", "size": [x, y, z] (Blender 축), "tris_lod0", "meta": {kind, tags, collider, footprint, sink, tilt, align, scale, cull, shadows, light}} }`
-META 항목은 `Tools/BlenderKit/README.md` 참고. 단 `kind` 는 다섯 가지다 (BlenderKit README 에는 scatter 가 빠져 있다):
+`{ "이름": {"name", "group", "size": [x, y, z] (Blender 축), "tris_lod0", "meta": {kind, tags, collider, footprint, sink, tilt, align, scale, cull, shadows, light, detail}} }`
+(`light`·`detail` 은 선택. clutter 묶음은 생성기 참고용 `place`·`density`·`max_slope`·`ground_align` 도 갖는다 — Unity 도구는 읽지 않는다.)
+META 항목은 `Tools/BlenderKit/README.md` 참고. `kind` 는 다섯 가지다:
 `light` 에는 선택 키 `far` (m) 가 있다: `{"offset", "color", "intensity", "range", "far": 140}`. 있으면 프리팹의 광원(Glow Light)에
-`LightCullDistance` 가 붙어 LightCuller 가 그 거리에서 끈다 (objects.json lights 의 far 와 같은 뜻. 화로·영혼 수정·모닥불·길가 사당·작은 납골당).
+`LightCullDistance` 가 붙어 LightCuller 가 그 거리에서 끈다 (objects.json lights 의 far 와 같은 뜻. 화로·영혼 수정·모닥불·길가 사당·작은 영묘).
 
 | kind | 월드 데이터 | Unity |
 | --- | --- | --- |
@@ -164,7 +166,7 @@ u32 nChunk
 - 칸 (i, j) 의 모서리 a = (i, j), b = (i+1, j), c = (i+1, j+1), d = (i, j+1). 대각선 0 → 삼각형 (a, b, c), (a, c, d), 1 → (a, b, d), (b, c, d).
   이 감김이 Unity 앞면이다 (앞면 = 골짜기 쪽). 법선은 파일 값을 쓰고(조각 경계에서 이어진다), 접선은 Unity 가 UV 로 다시 계산한다.
 - 조각 = 열 64 × 행 48 칸 (약 80 × 48 m). LOD i 는 열·행을 2^i 마다 건너뛴 격자 (변위·가장자리는 그 격자에서 다시 계산). 이웃 조각은 경계 열·행의 정점을 같은 값으로 갖는다.
-- 충돌체 없음 (걷기·탈출은 지형 충돌체 그대로). 재질: URP Lit, `_BaseMap`/`_BumpMap` = Terrain 의 rock 층 텍스처 (world.json layers 의 rock), `_Smoothness` = rock 층 값.
+- 충돌체 없음 (걷기·탈출은 지형 충돌체 그대로). 재질: URP Lit, `_BaseMap`/`_BumpMap` = Terrain 의 `ground_cliff_albedo.jpg`/`ground_cliff_normal.png` (w7 덮개 전용 바위. 없으면 world.json layers 의 rock 층 텍스처), `_Smoothness` = rock 층 값.
 - Unity 도구가 만드는 것: `Generated/CliffSkin.asset` (조각·LOD 메쉬 하위 에셋), `Generated/CliffStrata.asset` (띠 텍스처 stripW × stripN, 선형),
   `Materials/World/CliffSkin.mat`, 장면의 `Cliffs/Cliff_<k>/LOD<i>` (정적: 가림 컬링, LODGroup, LOD 0·1 만 그림자 드리움).
 
@@ -176,12 +178,13 @@ u32 nChunk
 
 - 지형 2 × 2 타일, 타일마다 TerrainData 에셋, 이웃 연결, `drawInstanced`
 - splat/detail PNG 는 `ImageConversion.LoadImage` 로 읽는다. `Texture2D.GetPixels32()` 는 아래 줄부터 → 행 0 = 남쪽 = Z 0 (PNG 맨 윗줄 = 북쪽 규칙과 맞다)
-- 풀: 인스턴스 수 모드(InstanceCountMode, Unity 2022.2+), 인스턴싱 메쉬 (`Necro/Foliage` 셰이더, 거리 축소가 켜진 지형 풀 전용 재질 `Foliage_Detail`)
+- 풀: 인스턴스 수 모드(InstanceCountMode, Unity 2022.2+), 인스턴싱 메쉬 (`Necro/Foliage` 셰이더, 거리 축소가 켜진 지형 풀 전용 재질 `Foliage_Detail`). 땅 잡동사니는 같은 인스턴싱 메쉬지만 소품의 Main 재질(URP Lit, 인스턴싱 켬)이라 거리 축소·바람이 없다. 지형 detail 거리 70 m, Detail Density 0.75
 - 소품: 프리팹으로 만들어 `PrefabUtility.InstantiatePrefab`, 256m 칸마다 부모 오브젝트로 묶는다
 - 광원 끄는 거리 덮어쓰기: objects.json lights 의 `far`, objects 의 `far` (그 소품 안 모든 광원), META.light 의 `far` → 광원 오브젝트에 `LightCullDistance.far`
 - 사라지는 거리 덮어쓰기: objects 의 `cull` → 그 놓인 소품의 LODGroup (`RaiseCull`, 프리팹 값보다 클 때만)
 - 지도: world.json `map` 이 있으면 PoiDiscovery.worldMin = map.min, worldSize = map.max − map.min (map.png 도 그 범위로 그린다)
-- 산 벽 덮개: cliffs.bin 이 있으면 조각마다 LODGroup (위 규격). 파일이 없거나 읽지 못하면 덮개 없이 만들고 경고만 남긴다. 덮개만 다시 만들기: `Tools → Necro → 월드 → 3. 산 벽 덮개만 다시 만들기`
+- 산 벽 덮개: cliffs.bin 이 있으면 조각마다 LODGroup (위 규격). 그리는 LOD(first 부터)가 모두 빈 조각은 오브젝트를 만들지 않는다 (이름 `Cliff_<k>` 의 k 는 파일 순서 그대로).
+  파일이 없으면 (예전 데이터) 경고 없이 건너뛴다. 읽지 못하거나 칸 비트로 센 칸·정점 수가 머리 값(nquads·nverts)과 다르면 덮개 없이 만들고 경고만 남긴다 (월드 만들기는 계속). 덮개만 다시 만들기: `Tools → Necro → 월드 → 3. 산 벽 덮개만 다시 만들기`
 - 산 벽 덮개 재질 (CliffSkin.mat): Terrain 폴더에 `ground_cliff_albedo.jpg` 가 있으면 그것과 `ground_cliff_normal.png` 를, 없으면 rock 층 텍스처를 쓴다 (타일 = cliffs.bin 의 tile m)
 
 ## 확인용 파일 (생성기 출력 폴더, Unity 는 읽지 않는다)
