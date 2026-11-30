@@ -432,6 +432,19 @@ def crack_strokes(rng, p0, direction, length, segs=6, wander=0.35, y=None):
     return out
 
 
+def face_cracks(o, seed, u_rng, z_rng, to3, nrm, n=4, length=(0.2, 0.4), width=0.0105, depth=0.007):
+    """(k7a A2) 면 하나에 길고 구불구불한 금 n 줄 (V 홈). 칸·점 격자 없이 뒷면 달빛·스치는 빛에서 읽히는 풍화 금.
+    u_rng·z_rng: 면 위 시작점 범위, to3(u, z) → 3D 점 (면 위), nrm: 면 바깥 방향. 따로 받은 난수라 다른 형태는 그대로"""
+    r = random.Random(seed)
+    st = []
+    for _ in range(n):
+        p = (r.uniform(*u_rng), 0.0, r.uniform(*z_rng))
+        d = (r.uniform(-1.0, 1.0), 0.0, r.uniform(-1.0, 0.35))
+        for a, b in crack_strokes(r, p, d, r.uniform(*length), r.randint(5, 8), 0.45, 0.0):
+            st.append((Vector(to3(a.x, a.z)), Vector(to3(b.x, b.z))))
+    engrave_v(o, st, nrm, width, depth, floor=0.25)
+    return o
+
 # ───────────────────────── 덧칠 (kit.paint 뒤에 얹는다) ─────────────────────────
 def _final_color(mat):
     b = mat.node_tree.nodes["Principled BSDF"]
@@ -901,10 +914,24 @@ def grave_slab_a():
     ck += crack_strokes(random.Random(91), (-0.3, yf, 0.66), (1, 0, -0.35), 0.24, 6, 0.4, yf)
     ck += crack_strokes(random.Random(92), (-0.24, yf, 0.18), (0.45, 0, 1), 0.36, 7, 0.4, yf)
     engrave_v(slab, ck, (0, -1, 0), 0.0075, 0.005, floor=0.25)
+    # k7a A2: 뒷면에도 실제 금 (칸 무늬 없이 긴 금 네 줄 — 이전 판 뒷면의 풍화 금처럼 달빛에서 읽히게). 따로 받은 난수
+    yb = T_ / 2
+    bk = crack_strokes(random.Random(301), (0.14, yb, 0.92), (-0.35, 0, -1), 0.42, 8, 0.45, yb)
+    bk += crack_strokes(random.Random(302), (-0.31, yb, 0.58), (1, 0, 0.3), 0.32, 7, 0.4, yb)
+    bk += crack_strokes(random.Random(303), (0.06, yb, 0.16), (0.3, 0, 1), 0.3, 7, 0.45, yb)
+    bk += crack_strokes(random.Random(304), (-0.2, yb, 0.95), (0.5, 0, -0.7), 0.2, 5, 0.4, yb)
+    bk += crack_strokes(random.Random(306), (0.3, yb, 0.62), (-1, 0, -0.45), 0.26, 6, 0.45, yb)
+    bk += crack_strokes(random.Random(307), (-0.05, yb, 0.5), (-0.6, 0, -1), 0.24, 6, 0.5, yb)
+    engrave_v(slab, bk, (0, 1, 0), 0.0105, 0.007, floor=0.25)
     # 앞·옆면이 얇게 떨어져 나간 자국
     sps = [spall((0.2, y0, 0.3), (0, -1, 0), (0.09, 0.06), 0.01, rng),
            spall((-0.24, y0, 0.98), (0, -1, 0.2), (0.07, 0.05), 0.008, rng),
            spall((0.325, 0.0, 0.55), (1, 0, 0), (0.06, 0.09), 0.012, rng)]
+    # k7a A2: 뒷면 얇은 떨어짐 둘 (뒷면이 새로 다듬은 판처럼 고르지 않게). 따로 받은 난수라 앞의 형태는 그대로
+    brng = random.Random(305)
+    sps += [spall((-0.12, yb, 0.74), (0, 1, 0.15), (0.1, 0.075), 0.01, brng),
+            spall((0.17, yb, 0.4), (0, 1, 0), (0.08, 0.1), 0.01, brng),
+            spall((-0.22, yb, 0.3), (0, 1, 0), (0.07, 0.06), 0.008, brng)]
     cut(esrc, [copy(c) for c in sps])
     cut(slab, sps)
     # 뒤로 살짝 눕고 옆으로 기운다
@@ -926,7 +953,7 @@ def grave_slab_a():
     back = {'face': (0, 1, 0), 'face_lo': 0.3, 'face_hi': 0.7}
     # k7a: 뒷면의 칸 무늬 층을 뺐다 — chisel(보로노이 칸 = 거북등 판 선)·pits(점 구멍 격자)는 뒷면에 달빛이 들면 3 m 에서
     # '리벳 박은 철판'으로 읽혔다 (k6r K3). 대신 칸 없는 잡음 굴곡(쪼아 다듬은 면) + 잔 알갱이 + 드문 긴 금 몇 줄
-    fine = [dict(back, t='lumps', scale=9.0, amp=0.0022, detail=2.0),
+    fine = [dict(back, t='lumps', scale=9.0, amp=0.003, detail=2.0),      # k7a A2: 0.0022 → 0.003 (뒷면 삭은 굴곡)
             dict(back, t='lumps', scale=24.0, amp=0.0009, detail=2.0),
             dict(back, t='grain', scale=70.0, amp=0.0005),
             dict(back, t='cracks', scale=2.4, width=0.02, depth=0.004, warp=0.08, cover=0.22, cover_scale=0.9),
@@ -942,9 +969,11 @@ def grave_slab_a():
     # 1/4 까지 올라온 흙물·올리브 이끼, 글자·십자가·판 홈에 고인 회갈색 때, 넓은 물때 얼룩. 깨짐은 오른쪽 어깨(형태).
     # paint3 의 빗물·튄 흙물·아래 이끼(파랑 보라·청록)는 끄고 회갈색·올리브로 바꿨다. 그늘색도 덜 보랗게 (채도·파랑 치우침)
     # k7a: k6 칠은 채도 0.12(회색)라 보라 월드 조명 아래 이웃 이전 묘비보다 희고 깨끗했고 이끼가 라임(명도 0.4)이었다 (k6r).
-    # kit.paint_grave3: 색조 얼룩·그늘색 기본(청색 ↔ 보랏빛), 대비 0.3, 금·홈은 조각 깊이로 짙게, 이끼는 최종 명도 0.2 이하 올리브,
-    # 빗물 때 한 번 더(무늬를 옮겨 뒷면에도), 물때 얼룩은 회청색. 형태·모서리 빛(0.5/0.42/0.45)·글자는 k6 그대로
-    m = paint_grave3("slab_a", 1.1, k=1.0, weather=dict(rain_h=0.68, mud_h=0.45, moss_h=0.5))
+    # kit.paint_grave3: 색조 얼룩·그늘색 기본(청색 ↔ 보랏빛), 연보라·회갈 짙은 얼룩 두 겹, 금·홈은 조각 깊이로 짙게, 이끼는 최종 명도 0.2 이하 올리브,
+    # 빗물 때 한 번 더(무늬를 옮겨 뒷면에도), 뒷면만 짙은 얼룩(GRAVE3_BACK). 형태·모서리 빛(0.5/0.42/0.45)·글자는 k6 그대로
+    # (k7a A2 결과·남은 것: README '묘비·석물 묶음 v3 (k7a)')
+    # k7a A2: 위를 보는 면(받침 윗면·어깨) 이끼 더 (moss_top 1.0)
+    m = paint_grave3("slab_a", 1.1, k=1.0, weather=dict(rain_h=0.68, mud_h=0.45, moss_h=0.42, moss_top=1.0))
     set_mat(body, m)
     print("LOW grave_slab_a", tri_count(low))
     # 왼쪽 뒤 받침에서 기어오르는 덩굴 (조금)
@@ -1034,6 +1063,11 @@ def grave_slab_b():
     sps = [spall((-0.18, y0, 0.27), (0, -1, 0), (0.08, 0.05), 0.009, rng), spall((0.3, 0.0, 0.4), (1, 0, 0), (0.05, 0.08), 0.01, rng)]
     cut(esrc, [copy(c) for c in sps])
     cut(slab, sps)
+    # k7a A2: 뒷면 풍화 금 넷 + 얇은 떨어짐 하나 (grave_slab_a 와 같은 방식, 따로 받은 난수)
+    face_cracks(slab, 2025, (-0.24, 0.24), (0.2, 0.95), lambda u, z: (u, T_ / 2, z), (0, 1, 0), n=4)
+    bsp = [spall((0.08, T_ / 2, 0.55), (0, 1, 0), (0.09, 0.07), 0.009, random.Random(2026))]
+    cut(esrc, [copy(c) for c in bsp])
+    cut(slab, bsp)
     # 사선으로 부러짐: 같은 단면 커터로 위(조각)와 아래(서 있는 몸)를 나눈다 (원본·저폴리·모서리 사본 모두)
     n = Vector((0.27, 0.12, 0.6)).normalized()
     co = Vector((0.0, 0.0, 0.815))
@@ -1119,6 +1153,11 @@ def grave_slab_c():
     cut(slab_low, [copy(cs[0]), copy(cs[1])])
     cut(esrc, [copy(c) for c in cs])
     cut(slab, cs)
+    # k7a A2: 뒷면 풍화 금 넷 + 얇은 떨어짐 하나 (따로 받은 난수)
+    face_cracks(slab, 3035, (-0.22, 0.22), (0.35, 1.0), lambda u, z: (u, T_ / 2, z), (0, 1, 0), n=4)
+    bsp = [spall((-0.1, T_ / 2, 0.7), (0, 1, 0), (0.09, 0.07), 0.009, random.Random(3036))]
+    cut(esrc, [copy(c) for c in bsp])
+    cut(slab, bsp)
     Mt = Matrix.Translation((0, 0, 0.2)) @ Matrix.Rotation(R(-3), 4, 'Y') @ Matrix.Rotation(R(-1.5), 4, 'X') @ Matrix.Translation((0, 0, -0.2))
     for o_ in (slab, slab_low, esrc):
         o_.data.transform(Mt)
@@ -1200,6 +1239,9 @@ def grave_cross():
     engrave_v(cr, st, (0, -1, 0), 0.011, 0.008, floor=0.3)
     # k7a: 줄기에 가는 금 한 줄 (따로 받은 난수)
     engrave_v(cr, crack_strokes(random.Random(4041), (0.11, yf, 0.98), (-0.5, 0, -1), 0.26, 6, 0.4, yf), (0, -1, 0), 0.0075, 0.005, floor=0.25)
+    # k7a A2: 뒷면 줄기·팔에 풍화 금 (따로 받은 난수)
+    face_cracks(cr, 4045, (-0.07, 0.07), (0.6, 1.15), lambda u, z: (u, T_ / 2, z), (0, 1, 0), n=3, length=(0.15, 0.3))
+    face_cracks(cr, 4046, (-0.3, 0.3), (zc - 0.06, zc + 0.06), lambda u, z: (u, T_ / 2, z), (0, 1, 0), n=1, length=(0.12, 0.2))
     # 오른팔 끝이 부러짐
     rc = lambda: rough_cutter((0.27, 0, zc), (1, -0.15, 0.25), 0.8, 0.8, 0.03, 9.0, 24, 1.0, seed=3)
     for o_ in (cr, cr_low, cr_e):
@@ -1291,6 +1333,9 @@ def grave_obelisk():
     cut(ob["die"], cs)
     # k7a: 명판 아래에서 비스듬히 올라온 금 (따로 받은 난수)
     engrave_v(ob["die"], crack_strokes(random.Random(5051), (-0.22, yp, 0.31), (0.5, 0, 1), 0.2, 5, 0.4, yp), (0, -1, 0), 0.0075, 0.005, floor=0.25)
+    # k7a A2: 명판 몸돌의 뒷면·왼쪽 면에도 풍화 금 (사방이 보인다. 따로 받은 난수)
+    face_cracks(ob["die"], 5055, (-0.2, 0.2), (0.36, 0.7), lambda u, z: (u, 0.28, z), (0, 1, 0), n=2, length=(0.15, 0.3))
+    face_cracks(ob["die"], 5056, (-0.2, 0.2), (0.36, 0.7), lambda u, z: (-0.28, u, z), (-1, 0, 0), n=2, length=(0.15, 0.3))
     # 기둥 앞면: 고리 안의 모래시계 새김
     def yface(z):
         return -(0.18 - 0.0575 * (z - 0.93) / 1.1)
@@ -1330,7 +1375,7 @@ def grave_obelisk():
     co_, fi_ = GRAVE3(1.3, face=None)
     carve(body, 0.0038, co_, fi_, seed=51, edge_from=esrc, store='hgt')
     drip_attr(body)
-    m = paint_grave3("obelisk", 2.25, k=1.3, weather=dict(rain_h=0.45, mud_h=0.5, moss_h=0.6))
+    m = paint_grave3("obelisk", 2.25, k=1.3, weather=dict(rain_h=0.45, mud_h=0.5, moss_h=0.6), back=dict(amount=0.0))   # 사방이 보인다
     set_mat(body, m)
     print("LOW grave_obelisk", [tri_count(l) for l in lows])
     v = Vine(rng, leaf=(0.04, 0.065), leaf_p=0.55)
@@ -1493,7 +1538,7 @@ def grave_tomb():
     co_, fi_ = GRAVE3(1.3, face=None)
     carve(body, 0.0042, co_, fi_, seed=61, edge_from=esrc, store='hgt')
     drip_attr(body)
-    m = paint_grave3("tomb", 1.0, k=1.3, weather=dict(rain_h=0.5, mud_h=0.4, moss_h=0.42))
+    m = paint_grave3("tomb", 1.0, k=1.3, weather=dict(rain_h=0.5, mud_h=0.4, moss_h=0.42), back=dict(amount=0.0))   # 사방이 보인다
     tint_near(m, (-0.85, 0.0, 0.62), 0.45, (0.16, 0.08, 0.3), 0.6)    # 틈 둘레에 스민 보랏빛
     set_mat(body, m)
     print("LOW grave_tomb", [tri_count(l) for l in lows])
@@ -1544,6 +1589,8 @@ def grave_sunken():
     st += text_strokes(rng, 0.0, 0.52, 0.34, 0.04, yf, jitter=0.003)
     engrave_v(slab, st, (0, -1, 0), 0.0135, 0.007, floor=0.3)
     engrave_v(slab, crack_strokes(random.Random(7071), (0.2, yf, 0.72), (-0.4, 0, -1), 0.3, 6, 0.45, yf), (0, -1, 0), 0.0075, 0.005, floor=0.25)
+    # k7a A2: 뒷면 풍화 금 셋 (땅 위로 나온 쪽, 따로 받은 난수)
+    face_cracks(slab, 7075, (-0.2, 0.2), (0.45, 0.8), lambda u, z: (u, 0.075, z), (0, 1, 0), n=3, length=(0.15, 0.3))
     Ms = Matrix.Translation((0.02, 0.14, -0.4)) @ Matrix.Rotation(R(4), 4, 'Z') @ Matrix.Rotation(R(10), 4, 'Y') @ Matrix.Rotation(R(-17), 4, 'X')
     for o_ in (slab, slab_low, esrc):
         o_.data.transform(Ms)

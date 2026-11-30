@@ -1129,7 +1129,7 @@ def altar():
     co_, fi_ = GRAVE3(1.6, face=None)
     base_t = carve(tiers_hp, 0.011, co_, fi_, seed=7, base=True, edge_from=esrc_t, store='hgt')
     drip_attr(tiers_hp)
-    set_mat(tiers_hp, paint_grave3("altar_tiers_src", 0.95, k=1.6, edge_w=0.014, weather=dict(rain_h=0.35, mud_h=0.3, moss_h=0.35)))
+    set_mat(tiers_hp, paint_grave3("altar_tiers_src", 0.95, k=1.6, edge_w=0.014, weather=dict(rain_h=0.35, mud_h=0.3, moss_h=0.35), back=dict(amount=0.0)))
 
     # ── 가운데 받침 (팔각) + 선돌 넷 ──
     ped = Acc()
@@ -1206,7 +1206,7 @@ def altar():
     co_, fi_ = GRAVE3(1.0, face=None)
     base_d = carve(deco, 0.007, co_, fi_, seed=11, base=True, edge_from=join([ped_e, st_e]), store='hgt')
     drip_attr(deco)
-    set_mat(deco, paint_grave3("altar_deco_src", 2.2, k=1.0, gain_k=1.08, edge_w=0.01, moss=0.45, weather=dict(rain_h=0.4, mud_h=0.35, moss_h=0.4)))
+    set_mat(deco, paint_grave3("altar_deco_src", 2.2, k=1.0, gain_k=1.08, edge_w=0.01, moss=0.45, weather=dict(rain_h=0.4, mud_h=0.35, moss_h=0.4), back=dict(amount=0.0)))
 
     # 영혼 수정 다발 (받침 위) + 틈에서 돋은 작은 수정
     cv, cf = [], []

@@ -933,6 +933,51 @@ def spall_flat(p, n, size, depth, rng, wall=45.0, sides=7, tilt=8.0, margin=0.06
     return mesh_from("spall", [M @ v for v in vs], faces)
 
 
+def _plane_cut(o, n, depth):
+    """(k8) 물체의 n 방향 끝에서 depth 만큼 안쪽 평면으로 잘라 큰 깨진 평면 하나를 만든다 (반공간 상자 커터)"""
+    n = Vector(n).normalized()
+    mw = o.matrix_world
+    ext = max((mw @ v.co).dot(n) for v in o.data.vertices)
+    c = box(12.0, 12.0, 6.0, loc=tuple(n * (ext - depth + 3.0)), rot=tuple(n.to_track_quat('Z', 'Y').to_euler()))
+    cut(o, [c])
+    return o
+
+
+def _fill_neck(o, center, radius, zmax):
+    """(k8) 두 덩어리가 맞닿은 목 둘레(수평 반지름 radius, 높이 zmax 아래)의 정점을 감싼 볼록 껍질을 더해 V 틈·얇은 날을 메운다.
+    돌려주는 값: 감싼 정점 수"""
+    c = Vector(center)
+    mw = o.matrix_world
+    pts = [mw @ v.co for v in o.data.vertices]
+    sel = [p for p in pts if math.hypot(p.x - c.x, p.y - c.y) < radius and p.z < zmax]
+    if len(sel) < 8:
+        return 0
+    bm = bmesh.new()
+    for p in sel:
+        bm.verts.new(p)
+    res = bmesh.ops.convex_hull(bm, input=list(bm.verts))
+    loose = {g for g in res['geom_interior'] + res['geom_unused'] if isinstance(g, bmesh.types.BMVert)}
+    loose |= {v for v in bm.verts if not v.link_faces}
+    if loose:
+        bmesh.ops.delete(bm, geom=list(loose), context='VERTS')
+    me = bpy.data.meshes.new("neck"); bm.to_mesh(me); bm.free()
+    h = bpy.data.objects.new("neck", me); link(h)
+    union(o, [h])
+    return len(sel)
+
+
+# k8 바위 3회차 값 (pv 미리보기 patch 로 바꿔 볼 수 있게 상수로)
+ROCK8_PLANES = [((-0.62, -0.74, 0.25), 0.16), ((-0.97, 0.05, 0.22), 0.12)]   # (바깥 방향, 깎는 깊이 m)
+ROCK8_NECK = ((1.3, 0.88, 0.0), 0.55, 0.45)                                   # (목 가운데, 수평 반지름, 높이 위 끝)
+ROCK8 = dict(light=0.25, contrast=0.28, gain=1.42, moss=0.6, moss_top=0.0, moss_p=0.8, moss_patch=1.4, wall_big=42.0, wall_fine=40.0,
+             tilt=10.0, stains=0.8, mottle=0.45, facet_var=0.5, cavity=0.8)
+ROCK8_TONE = dict(sat=0.9, gain=1.0)
+ROCK8_MOSS = (0.014, 0.026, 0.009)       # 최종 알베도(선형) 짙은 올리브: sRGB 명도 0.16, hue 95° (weather3 는 gain 을 받지 않는다)
+ROCK8_FINE = dict(relief=1.0, rel_scale=10.0, rel_e=2.8, rel_steps=5, rel_d=0.016, rel_cover=0.85, grain2=1.2,
+                  cracks=1.0, crack_scale=1.8, crack_e=5.0, crack_w=0.022, crack_d=0.015, crack_cover=0.55,
+                  crack_color=(0.3, 0.29, 0.33), crack_dark=0.85, facet_scale=2.5, tone=0.35)
+
+
 def rock_b():
     """큰 바위 ~3.5m: 정으로 쳐서 깨진 듯 각진 큰 바위, 위에서 쐐기처럼 갈라진 틈, 결을 따라 계단처럼 떨어져 나간 턱, 윗면 이끼, 발치에 풀.
     v3b: 상자에서 깊은 평면으로 깎은 덩어리(둥근 구 바탕을 쓰지 않는다) + 불리언 합치기(리메시 없이 깨끗한 평면) →
@@ -947,6 +992,9 @@ def rock_b():
     side = facet_mass(rng, (2.0, 1.8, 1.6), (1.75, 0.75, 0.3), planes=10, depth=(0.1, 0.24), chamfer=10)
     union(main, [side])
     o = main
+    # k8: 큰 덩어리 앞쪽(게임·검토 카메라 쪽)이 둥근 몸통에 잔 면이 붙은 모양 (k6r) → 크게 깨진 평면 1~2 개
+    for n_, dep in ROCK8_PLANES:
+        _plane_cut(o, n_, dep)
     # 위에서 아래로 좁아지는 쐐기 틈 (바닥까지는 가지 않는다)
     wedge_ = prism([(-0.05, 0.85), (0.05, 0.85), (0.42, 2.9), (-0.38, 2.9)], -2.0, 2.0)
     wedge_.rotation_euler = (R(3), R(-10), R(26)); wedge_.location = (0.2, 0, 0.0)
@@ -956,8 +1004,13 @@ def rock_b():
     # k6: 무작위 방향 턱(step_spalls) 대신 결에 맞춘 큰 계단 (층리는 조금 기운 수평, 절리 둘은 세로) → 저폴리에도 넣는다
     grng = random.Random(4401)
     J = [(0.2, -0.12, 1.0), (0.95, 0.3, -0.15), (-0.3, 0.95, 0.08)]
-    print("GSTEP rock_b big", grain_steps(o, grng, 5, J, size=(0.35, 0.6), depth=(0.05, 0.09), wall=58, zmin=0.25, spacing=0.9))
+    # k8: 계단 벽 58·50도 → 42·40도, 바닥 기울기 ±4 → ±10도 (수직 벽 + 평평한 바닥 = 사람이 판 상자 홈, k6r)
+    print("GSTEP rock_b big", grain_steps(o, grng, 5, J, size=(0.35, 0.6), depth=(0.05, 0.09), wall=ROCK8['wall_big'], zmin=0.25,
+                                          spacing=0.9, tilt=ROCK8['tilt']))
     clean_solid(o, 0.05, label="rock_b", plate_dot=-0.5, min_vol=0.02)
+    # k8: 두 덩어리가 땅에서 맞닿은 목의 얇은 V 틈·가시 (CLEANSKIP (1.3, 0.88, 0), k6r 'R3·K3 땅 가시 조각') → 목 아래를 볼록 껍질로 메운다
+    if ROCK8_NECK:
+        print("NECKFILL rock_b", _fill_neck(o, *ROCK8_NECK))
     origin0(o)
     low = lowpoly(o, z=-0.05)
     # 잔 계단: 원본만 (노멀맵) — 큰 면 모서리를 따라 같은 결로 잘게 깨진 턱
@@ -968,8 +1021,8 @@ def rock_b():
         q = Mw @ p
         w = 0.05 + (0.4 - 0.05) * min(max((q.z - 0.85) / 2.05, 0.0), 1.0)
         return not (q.z > 0.55 and abs(q.x) < w + 0.35)
-    print("GSTEP rock_b fine", grain_steps(o, grng, 18, J, size=(0.12, 0.24), depth=(0.018, 0.035), wall=50, zmin=0.15, sharp_deg=32,
-                                           spacing=0.4, where=off_wedge))
+    print("GSTEP rock_b fine", grain_steps(o, grng, 18, J, size=(0.12, 0.24), depth=(0.018, 0.035), wall=ROCK8['wall_fine'], zmin=0.15,
+                                           sharp_deg=32, spacing=0.4, where=off_wedge, tilt=ROCK8['tilt']))
     clean_solid(o, 0.02, label="rock_b_fine", min_cluster=6, passes=3, min_vol=0.02)
     # 조각 층: 아주 얕은 큰 굴곡(구겨진 면이 되지 않게 ROCK3 의 절반) + 굵은 금 몇 줄 (깊이를 'hgt' 로 남겨 칠에서 어둡게)
     k_ = 1.8
@@ -978,15 +1031,21 @@ def rock_b():
             {'t': 'cracks', 'scale': 3.6 / k_, 'width': 0.03, 'depth': 0.006 * k_, 'warp': 0.08, 'cover': 0.21, 'cover_scale': 1.3 / k_}]
     carve(o, 0.005, (), fine, seed=5, pieces=False, mode='octree', store='hgt')
     drip_attr(o)
-    m = paint3("rock_b", ROCK_GREY, h=2.3, k=k_, cells=0.7, piece_var=0.25, piece_val=0.12, facet_var=0.42, facet_hue=0.1,
-               light=0.5, moss=1.0, moss_color=MOSS_OLIVE, moss_patch=1.25, moss_low=0.0, dirt=0.4, dirt_h=0.3, edge=0.0,
-               streaks=0.0, ao=0.28, grain=1.0, bump=0.6, tooling=0.0, speckle=0.45, grit=0.6, strokes=0.35, stains=0.45,
-               lichen=0.0, contrast=0.3, pivot=0.1, gain=1.62, strata=0.35, strata_scale=2.0, veins=1.0, vein_scale=2.2,
-               vein_tilt=(0.2, -0.12), vein_cover=0.6, hcav=0.9, hcav_d=0.012, hue_var=0.15, shadow=(0.1, 0.095, 0.13),
-               cavity=0.8, pocks=1.0, pock_scale=12.0, pock_depth=0.009)
+    # k8: 정 자국(pocks, 보로노이 칸 = 벌집)·고정 방향 veins(칠만 된 호랑이 줄) 를 끄고, 면마다 방향이 다른 결 잔 깨짐·드문 금
+    #   (rock_fine: 노멀 홈 + 같은 자리 어둡게)으로. 밝기: 위를 보는 면 밝힘(light)·gain 을 낮춰 평균·p90 을 이전 +5% 안으로.
+    #   이끼: paint3 의 이끼(gain 을 받아 라임으로 떴다)를 끄고, weather3 의 최종 색(짙은 올리브, 명도 0.2 이하)으로만
+    m = paint3("rock_b", ROCK_GREY, h=2.3, k=k_, cells=0.7, piece_var=0.25, piece_val=0.12, facet_var=ROCK8['facet_var'], facet_hue=0.1,
+               light=ROCK8['light'], moss=ROCK8['moss_p'], moss_color=moss_inverse(ROCK8_MOSS, ROCK8['contrast'], ROCK8['gain'], 0.1),
+               moss_patch=ROCK8['moss_patch'], moss_low=0.0, dirt=0.4, dirt_h=0.3, edge=0.0,
+               streaks=0.0, ao=0.28, grain=1.0, bump=0.6, tooling=0.0, speckle=0.45, grit=0.6, strokes=0.35, stains=ROCK8['stains'],
+               lichen=0.0, contrast=ROCK8['contrast'], pivot=0.1, gain=ROCK8['gain'], strata=0.35, strata_scale=2.0, veins=0.0,
+               hcav=0.9, hcav_d=0.012, hue_var=0.15, shadow=(0.1, 0.095, 0.13), cavity=ROCK8['cavity'], pocks=0.0)
+    rock_fine(m, k=k_, **ROCK8_FINE)
+    tone_final(m, **ROCK8_TONE)
     weather3(m, 2.3, k=k_, rain=0.55, rain_h=0.9, rain_color=(0.55, 0.52, 0.47), rain_cover=0.45, rain_w=7.0,
-             mud=0.55, mud_h=0.35, mud_color=(0.075, 0.068, 0.056), moss=0.6, moss_h=0.32, moss_color=MOSS_OLIVE,
-             groove=0.4, groove_d=0.04, groove_color=(0.5, 0.46, 0.42), mottle=0.22, mottle_color=(0.15, 0.148, 0.135), mottle_scale=0.9)
+             mud=0.55, mud_h=0.35, mud_color=(0.075, 0.068, 0.056), moss=ROCK8['moss'], moss_h=0.32, moss_top=ROCK8['moss_top'],
+             moss_color=ROCK8_MOSS, groove=0.4, groove_d=0.04, groove_color=(0.5, 0.46, 0.42), mottle=ROCK8['mottle'],
+             mottle_color=(0.15, 0.148, 0.135), mottle_scale=0.9)
     set_mat(o, m)
     print("LOW rock_b", tri_count(low))
     cards = Cards()
@@ -1427,7 +1486,7 @@ def _ring_dir(T, N, B, want):
 
 
 def tree_low_uv(tree, split_r, r_cut=0.03, low_step=(0.08, 0.3), rho=None, seam=None, z_cut=-0.06, name="tree", groups=None,
-                bury=False):
+                bury=False, bury_k=0.85):
     """(v3b) 원통 전개 저폴리: 가지마다 관 하나 + 이음매 하나 (UV 섬 = 가지 하나). 굵은 부분(A)은 원본 관과 같은 고리 틀·골(lobes)을
     따라 성기게 다시 찍고, 부모 속에 묻힌 시작 부분과 땅속(z_cut 아래) 고리는 버린다. 잔가지(B)는 예전 저폴리 관에 UV 만 붙인다.
     rho(가지, 점, 'A'|'B') → 텍셀 배율 (줄기 밑동 1.0 … 잔가지 0.25): 섬 크기를 이것으로 정해 pack 이 같은 비율로 키운다.
@@ -1435,7 +1494,9 @@ def tree_low_uv(tree, split_r, r_cut=0.03, low_step=(0.08, 0.3), rho=None, seam=
     돌려주는 값: (A 객체, B 객체) — UV 층 'UVMap'
     bury (k6): 굵은 가지·뿌리의 시작 고리를 부모 속에 완전히 묻힌 고리까지 남기고(고리 가장자리까지 부모 반지름 0.85 안), 시작을 막는다.
       기본(False)은 '중심이 부모 밖으로 나온 고리 바로 앞 하나'만 남겨, 비스듬히 뻗은 가지는 시작 고리 한쪽이 부모 겉으로 나와
-      역광에서 관 속(검은 쐐기 틈)이 보였다 (k1r: dead_tree_a 오른쪽 굵은 가지 이음매)"""
+      역광에서 관 속(검은 쐐기 틈)이 보였다 (k1r: dead_tree_a 오른쪽 굵은 가지 이음매)
+    bury_k (k8): 그 '부모 반지름 비율' (기본 0.85). 줄기에 골(lobes)이 있으면 골 바닥이 반지름보다 안쪽이라 뿌리 시작 고리가
+      골에서 비어져 나와 가로 고리 금으로 보였다 → 0.6 안팎"""
     from mathutils.kdtree import KDTree
     rho = rho or (lambda b, p, kind: 1.0)
     seam = seam or (lambda b: (0, 0, 1))
@@ -1552,7 +1613,7 @@ def tree_low_uv(tree, split_r, r_cut=0.03, low_step=(0.08, 0.3), rho=None, seam=
                 while first > 0:
                     q, qi, dist = kd.find(pp[idx[first]])
                     lob = 1.0 + (b['lobe_amp'] if b['lobes'] else 0.0) + b['bumps']
-                    if dist + rr[idx[first]] * lob * max(1.0, b['ell']) < pr[qi] * 0.85:
+                    if dist + rr[idx[first]] * lob * max(1.0, b['ell']) < pr[qi] * bury_k:
                         break
                     first -= 1
             idx = idx[first:]
@@ -1661,7 +1722,7 @@ def tree_seam(b):
 def tree_build(name, tree, split_r, voxel, layers_a, layers_b, mat, low_a, size, extr, extras=(), guide_step=0.05,
                lod2=None, low_sides=5, extra_highs=(), extra_lows=(), post_a=None, r_cut=0.03, mat_b=None,
                low_step=(0.08, 0.3), uv_angle=66, extra_a=None, ivy_starts=(), fin=None, low_mode='remesh', rho=None,
-               hstore=None, low_bury=False):
+               hstore=None, low_bury=False, dstore=None, bury_k=0.85):
     """뼈대 → 굵은 부분 리메시·조각, 잔가지 관 → 굽기. post_a(굵은 부분): 리메시 뒤 구멍 파기 등.
     fin: kit.finish 에 더 넘길 v3 인자 (cage, pack, margin=0 …). 없으면 예전과 같다.
     저폴리 굵은 부분은 껍질 조각 전의 매끈한 사본에서 줄인다 (껍질은 노멀맵으로).
@@ -1670,11 +1731,14 @@ def tree_build(name, tree, split_r, voxel, layers_a, layers_b, mat, low_a, size,
       원본도 굵은 가지마다 따로 깎고(가지 하나만의 결 뼈대), 서로 닿지 않는 가지끼리 묶어 무리마다 따로 굽는다 (bake_groups)
       → 원본이 합쳐진 가지 이음매에서 생기던 극단 법선·검은 점이 없다. post_a·extra_a 는 이 방식에서 쓰지 않는다
     (k6, tube 에서만) hstore: 굵은 부분 껍질 층의 밀고 당긴 양을 이 이름의 속성으로 → paint3(hcav=...) 로 골을 그 깊이만큼 어둡게
-      (골 대비를 형태를 더 가파르게 하지 않고 칠로 — steep 2% 미만 유지) / low_bury: tree_low_uv(bury) — 가지 시작을 부모 속에 묻고 막는다"""
+      (골 대비를 형태를 더 가파르게 하지 않고 칠로 — steep 2% 미만 유지) / low_bury: tree_low_uv(bury) — 가지 시작을 부모 속에 묻고 막는다
+    (k8, tube 에서만) dstore: 굵은 부분 원본 정점에 가지 방향을 이 이름의 벡터 속성으로 (kit.store_guide_dir) → kit.bark_fine 이
+      껍질 둘째 옥타브(작은 판·가로 잔금)를 가지 방향에 맞춰 그린다 / bury_k: low_bury 때 고리 가장자리가 부모 반지름의 이 비율 안에
+      들 때까지 묻는다 (기본 0.85 = k6 과 같음. 골 진 줄기(lobes)는 골 바닥이 반지름보다 안쪽이라 0.6 안팎)"""
     if low_mode == 'tube':
         return _tree_build_tube(name, tree, split_r, voxel, layers_a, layers_b, mat, size, extr, extras, guide_step, lod2,
                                 r_cut, mat_b, low_step, extra_highs, extra_lows, ivy_starts, fin, rho or tree_rho,
-                                hstore=hstore, low_bury=low_bury)
+                                hstore=hstore, low_bury=low_bury, dstore=dstore, bury_k=bury_k)
     guide = tree.guide(guide_step)
     A, Bh = tree.meshes(split_r, hi=True, r_cut=r_cut, low_step=low_step)
     if extra_a is not None:
@@ -1762,7 +1826,8 @@ def _tree_groups(tree, split_r, r_cut):
 
 
 def _tree_build_tube(name, tree, split_r, voxel, layers_a, layers_b, mat, size, extr, extras, guide_step, lod2,
-                     r_cut, mat_b, low_step, extra_highs, extra_lows, ivy_starts, fin, rho, hstore=None, low_bury=False):
+                     r_cut, mat_b, low_step, extra_highs, extra_lows, ivy_starts, fin, rho, hstore=None, low_bury=False,
+                     dstore=None, bury_k=0.85):
     """tree_build(low_mode='tube') 본체: 가지마다 원본·저폴리 관, 무리별 굽기"""
     grp, ng = _tree_groups(tree, split_r, r_cut)
     pieces = list(tree.pieces(split_r, r_cut))
@@ -1779,6 +1844,8 @@ def _tree_build_tube(name, tree, split_r, voxel, layers_a, layers_b, mat, size, 
         remesh(h, voxel)
         gd = tree.guide_for(b, guide_step)
         surface(h, layers_a, seed=BARK_SEEDS[0], guide=gd, store=hstore)
+        if dstore:
+            kit.store_guide_dir(h, gd, dstore)
         delete(gd)
         set_mat(h, mat)
         bake_groups[grp[pi]].append(h)
@@ -1788,6 +1855,8 @@ def _tree_build_tube(name, tree, split_r, voxel, layers_a, layers_b, mat, size, 
         remesh(h, voxel)
         gd = tree.guide(guide_step, only=base_ids)
         surface(h, layers_a, seed=BARK_SEEDS[0], guide=gd, store=hstore)
+        if dstore:
+            kit.store_guide_dir(h, gd, dstore)
         delete(gd)
         set_mat(h, mat)
         bake_groups[0].append(h)
@@ -1800,7 +1869,7 @@ def _tree_build_tube(name, tree, split_r, voxel, layers_a, layers_b, mat, size, 
         set_mat(hb, mat_b or mat)
         bake_groups[grp['B']].append(hb)
         highs.append(hb)
-    la, lb = tree_low_uv(tree, split_r, r_cut, low_step, rho, tree_seam, name=name, groups=grp, bury=low_bury)
+    la, lb = tree_low_uv(tree, split_r, r_cut, low_step, rho, tree_seam, name=name, groups=grp, bury=low_bury, bury_k=bury_k)
     lows = [x for x in (la, lb) if x is not None]
     extras = list(extras)
     for p, sd, ln in ivy_starts:
@@ -2087,6 +2156,20 @@ def hang_moss_on(tree, cards, rng, n, depths=(1, 2), r_min=0.03, length=(0.35, 1
     return placed
 
 
+# k8 고목 3회차 값 (pv 미리보기 patch 로 바꿔 볼 수 있게 상수로)
+MOSS_BARK8 = (0.1, 0.105, 0.08)          # 회올리브 (MOSS_DEAD (0.12, 0.12, 0.07) 보다 덜 노랗다)
+BARK8_FINE = [dict(k=1.0, plates=1.0, plate_scale=9.0, plate_e=2.8, plate_w=0.15, plate_d=0.011, plate_break=0.35, plate_floor=0.2,
+                   cross=0.0, dark=0.65, dark_color=(0.42, 0.41, 0.42), cover_scale=1.2, bright=1.4, streak=1.0, streak_scale=34.0,
+                   streak_e=9.0, ridge=1.2),
+              dict(k=1.0, plates=1.0, plate_scale=26.0, plate_e=2.2, plate_w=0.16, plate_d=0.006, plate_break=0.5,
+                   cross=1.0, cross_scale=6.5, cross_e=0.3, cross_w=0.05, cross_d=0.006, cross_cover=0.55,
+                   dark=0.5, dark_color=(0.42, 0.41, 0.42), cover_scale=1.6, bright=0.8)]
+BARK8_TONE = dict(sat=0.88, gain=1.1)
+BARK8_TW_GAIN = 1.2
+BARK8_BURY_K = 0.6
+BARK8_REACH = 0.14
+
+
 def dead_tree_a():
     """뒤틀린 죽은 나무 ~7m: 비틀린 줄기에서 팔처럼 뻗은 큰 가지 넷, 끝은 발톱처럼 가늘고 날카롭다. 몇 곳에 늘어진 이끼.
     v3: BARK3(깊은 골 사이 판을 평평하게 깎은 껍질), paint3 껍질(위 밝고 아래·골 보라, 판 모서리 밝게), cage 굽기 2048"""
@@ -2108,7 +2191,8 @@ def dead_tree_a():
     # k6: 껍질 골 대비는 형태를 더 가파르게 하지 않고(steep 2% 미만) 조각 층이 판 깊이('hgt')로 골을 어둡게 칠한다 (hcav).
     # 밝기 gain 0.85 → 0.87, contrast 0.2 → 0.28 (골이 어두워져 평균이 내려간 만큼. k6 1회차 gain 0.8: 역광 −15%, 6 m p90 이전 미만)
     # hcav 는 골이 가장 깊은 곳만 아주 어둡게 하면 짧은 가로 골이 구멍 점(얼굴 같은 무늬)으로 읽혀 0.7·0.028 m·덜 검게
-    m = paint3("dead_tree_a", BARK_GREY, h=2.5, k=1.0, moss=0.3, moss_color=MOSS_DEAD, moss_patch=5.5, moss_low=0.4, moss_low_h=0.95,
+    # k8: 이끼를 덜 노랗게 (MOSS_DEAD → 회올리브, 채도 0.121 → 0.117 이하)
+    m = paint3("dead_tree_a", BARK_GREY, h=2.5, k=1.0, moss=0.3, moss_color=MOSS_BARK8, moss_patch=5.5, moss_low=0.4, moss_low_h=0.95,
                piece_var=0.0, hue_var=0.08, shadow=(0.12, 0.1, 0.15), edge=0.0, edge_w=0.012, edge_gain=1.0, cavity=0.55, cavity_s=0.2, ao=0.16, strokes=0.15,
                tooling=0.0, streaks=0.2, stains=0.25, dirt=0.6, dirt_h=0.85, light=1.1, lichen=0.0, grain=0.25,
                contrast=0.32, pivot=0.06, gain=0.83, hcav=0.7, hcav_d=0.028, hcav_color=(0.03, 0.026, 0.034))
@@ -2116,16 +2200,25 @@ def dead_tree_a():
     # 골 입술에 찍힘)이 생겼다 → 모서리 빛 끄고, 좁은 AO 그늘은 약하게(cavity_s 0.2, 골은 넓은 AO 로 어둡다), 지의류 반점도 뺐다
     # k6: 껍질이 벗겨진 맨나무 얼룩(blotch 0.62~0.63, 경계가 또렷한 연회색 섬)은 6 m 줄기 위쪽에서 위장무늬로 읽혀 뺐다
     grad_dark(m, 0.0, 1.0, 0.45, color=(0.2, 0.18, 0.21))   # k6: 보라 → 회갈 (알베도 채도가 이전 +37% 였다)
-    # 잔가지는 밝게 (어두운 하늘에 실루엣이 읽히게)
-    mb = paint3("dead_tree_a_tw", 'bark_pale', h=6.6, k=0.5, moss=0.1, moss_color=MOSS_DEAD, piece_var=0.0, edge=0.3,
-                cavity=0.5, ao=0.1, strokes=0.2, tooling=0.0, streaks=0.0, stains=0.0, dirt=0.0, light=0.8)
+    # k8: 껍질 둘째 옥타브 — 큰 껍질판(BARK3, 폭 15 cm) 위에 2~5 cm 작은 판의 가는 골 + 가지에 수직인 가로 잔금
+    # (노멀 홈 + 같은 자리를 어둡게). k6r: 3 m·8 m 에서 이전 판(판 조각·잔 골)보다 흐렸다. 가지 방향은 원본 속성 'gdir'
+    for bf in BARK8_FINE:                # 중간(8~10 cm 판) + 잔(2~5 cm 판·가로 잔금) 두 번
+        bark_fine(m, **bf)
+    tone_final(m, **BARK8_TONE)          # k8: 채도 0.121 → 이전 +10% 안 (moss_low 색만으로는 모자랐다)
+    # 잔가지는 밝게 (어두운 하늘에 실루엣이 읽히게). k8: gain 1.1 → 1.2 (k6 6 m p90 −3.8%: 잔가지가 이전보다 어두웠다)
+    mb = paint3("dead_tree_a_tw", 'bark_pale', h=6.6, k=0.5, moss=0.1, moss_color=MOSS_BARK8, piece_var=0.0, edge=0.3,
+                cavity=0.5, ao=0.1, strokes=0.2, tooling=0.0, streaks=0.0, stains=0.0, dirt=0.0, light=0.8, gain=BARK8_TW_GAIN)
     # v3c despeck_n: 깊은 골 바닥의 1~2 화소 포화 점·줄(노멀맵)을 중앙값으로 — 렌더에서 골을 따라 생기던 흰 보풀 줄·검은 점
     co, fi = BARK3(1.0, depth=0.66)        # 골 벽이 조금 덜 가파르게 (depth 1.0: steep 3.0% → 0.85: 2.4% → 0.8: 2.18% → 0.74: 2.19%)
     # k6: despeck_n 0.18 → 0.26 (골 벽까지 고르게 펴지 않게 외딴 포화 점만), 가지 시작을 부모 속에 묻고 막는다 (low_bury)
+    # k8: 뿌리 '얼굴'(검은 점 2 + 뒤집힌 노멀) = 줄기 무리의 우리가 reach 0.06 에 막혀(CAGE max 0.0643) 원본 속에서 광선이 출발한 곳
+    #   → cage_reach 0.06 → 0.14, 남은 뒷면 덩어리는 굽기 직후 메운다(backface_fix). 줄기·뿌리 가로 고리 = 골 진 줄기 골에서 뿌리 시작
+    #   고리가 비어져 나옴 → bury_k 0.6 으로 더 깊이 묻는다. dstore: 가지 방향 속성 (bark_fine)
     return tree_build("dead_tree_a", tr, 0.045, 0.006, co + fi, twig_layers(), m, 5000, 2048, 0.06,
                       extras=[cards.obj("moss")], mat_b=mb, low_mode='tube', rho=tree_rho, hstore='hgt', low_bury=True,
-                      fin=dict(cage=0.006, cage_reach=0.06, samples=8, margin=0, uv_margin=0.002, despeck=True, despeck_n=0.26,
-                               blob_fix=0.5))
+                      dstore='gdir', bury_k=BARK8_BURY_K,
+                      fin=dict(cage=0.006, cage_reach=BARK8_REACH, samples=8, margin=0, uv_margin=0.002, despeck=True, despeck_n=0.26,
+                               blob_fix=0.5, backface_fix=True))
 
 
 def arch_root(rng, ang, r_trunk, reach, height):

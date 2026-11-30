@@ -1,4 +1,4 @@
-# 지형 층 텍스처 8종 (이어 붙여도 경계가 안 보이는 색 + 노멀)
+# 지형 층 텍스처 8종 + 산 벽 덮개 바위(cliff, w7) (이어 붙여도 경계가 안 보이는 색 + 노멀)
 #   python3 groundtex.py <출력 폴더> [이름,이름]
 # 결과: ground_<이름>_albedo.jpg (sRGB), ground_<이름>_normal.png (OpenGL 방식, 초록 = 위)
 # 색은 선형 값으로 정하고 저장할 때 sRGB 로 바꾼다 (소품 굽기와 같은 밝기 기준)
@@ -374,12 +374,101 @@ def make_ash(out):
     save(out, "ash", cv.c, cv.h, 2.0)
 
 
+def _periodic_1d(n, seed, freqs, amp):
+    """주기 1차원 흔들림 (정수 진동수 사인의 합, 픽셀)"""
+    r = rng(seed)
+    x = np.arange(n, dtype=np.float32) / n * 2 * math.pi
+    v = np.zeros(n, np.float32)
+    for f in freqs:
+        v += r.uniform(0.4, 1.0) / f * np.sin(f * x + r.uniform(0, 2 * math.pi))
+    return v / max(np.abs(v).max(), 1e-6) * amp
+
+
+def _cuts(n, r, lo, hi):
+    """0~n 을 lo~hi 픽셀 토막으로 나눈 경계 (합이 정확히 n, 주기)"""
+    w = []
+    while sum(w) < n:
+        w.append(r.uniform(lo, hi))
+    w = np.array(w) * n / sum(w)
+    return np.concatenate([[0.0], np.cumsum(w)])
+
+
+def afbm(beta, seed, sx, sy, n=N):
+    """비등방 주기 노이즈: sx > 1 이면 가로로 길쭉한 무늬 (x 진동수를 sx 배로 무겁게 친다). 0~1"""
+    r = rng(seed)
+    f = np.fft.fft2(r.standard_normal((n, n)))
+    fy = np.fft.fftfreq(n)[:, None]
+    fx = np.fft.fftfreq(n)[None, :]
+    k = np.sqrt((fx * sx) ** 2 + (fy * sy) ** 2)
+    k[0, 0] = 1
+    v = np.real(np.fft.ifft2(f / k ** beta))
+    v -= v.min()
+    v /= v.max()
+    return v.astype(np.float32)
+
+
+def make_cliff(out):
+    """w7: 산 벽 덮개 전용 바위 (옆에서 본 벽: 가로 = 둘레 u, 세로 = 높이 v, 그림 위쪽 = 위). 한 장 = cliffskin.SKIN_TILE m.
+    땅용 rock 층(둥근 흐린 얼룩 + 가는 금)은 세로 벽에서 '금 간 회반죽'으로 읽혔다 (검토 wr3) →
+    가로로 길쭉한 무늬를 계단으로 끊은 턱(층리가 끊겼다 이어진다, 턱 윗면 밝고 밑동 그늘) + 세로로 길쭉한 무늬의 구불구불한 절리 금(군데군데 끊긴다) +
+    턱 아래로 흘러내린 물때 줄 + 윗면 이끼 점. 큰 켜 밝기 띠는 덮개의 지층 띠(strip)가 맡으므로 여기서는 약하게 (6 m 마다 같은 줄이 되풀이되지 않게).
+    벽돌·보로노이 칸 같은 반복 칸은 쓰지 않는다"""
+    n = N
+    big = afbm(2.1, 311, 4.0, 1.0)                 # 가로로 길쭉한 큰 덩이 (층리)
+    mid = afbm(1.7, 312, 2.5, 1.0)
+    rid = afbm(1.2, 313, 1.6, 1.0)
+    fine, micro = fbm(0.8, 314), fbm(0.3, 315)
+    hr = 0.62 * big + 0.3 * mid + 0.08 * rid
+    lev = 7.0
+    s = hr * lev
+    st = np.floor(s)
+    fr = s - st                                    # 턱 안 위치 (0 = 턱 밑동, 1 = 다음 턱)
+    hgt = (st + ss(fr, 0.72, 1.0)) / lev            # 계단: 넓은 면 + 짧은 턱 벽
+    # 넓은 면의 잔 떨어짐 (작은 턱 조각): 다른 무늬를 잘게 계단으로 끊는다
+    sp = afbm(1.5, 323, 1.8, 1.0) * 16.0
+    spall = (np.floor(sp) + ss(sp - np.floor(sp), 0.8, 1.0)) / 16.0
+    hgt = hgt + 0.25 * spall + 0.05 * (rid - 0.5) + 0.035 * (fine - 0.5) + 0.015 * (micro - 0.5)
+    # 턱 그늘: 그림 위쪽(= 위)으로 갈수록 높이가 낮아지는 곳 = 아래를 보는 처마 밑. 위로 높아지는 곳 = 위를 보는 턱 윗면
+    dv = (np.roll(hgt, 5, 0) - np.roll(hgt, -5, 0))     # 위(행 −) 쪽 높이 − 아래 쪽 높이
+    ledge_top = ss(dv, 0.004, 0.03)
+    ledge_under = ss(-dv, 0.004, 0.03)
+    # 절리: 세로로 길쭉한 무늬의 등치선 (구불구불), 다른 무늬로 군데군데 끊는다
+    jn = afbm(1.6, 316, 1.0, 3.0)
+    jn2 = afbm(1.6, 317, 1.0, 2.2)
+    gate = ss(afbm(1.8, 318, 1.0, 1.5), 0.4, 0.58)
+    w = 0.008 + 0.008 * fine
+    joint = (1 - ss(np.abs(jn - 0.5), 0, w)) * gate + (1 - ss(np.abs(jn2 - 0.47), 0, w * 0.8)) * ss(gate, 0.6, 1.0) * 0.8
+    joint = np.clip(joint, 0, 1)
+    hgt = hgt - 0.05 * joint
+    # 색 (선형): 차가운 회보라 돌. 턱(층)마다 조금씩 다른 밝기 (약하게)
+    lay = (st.astype(np.int64) * 7919) % 97 / 96.0
+    tone = 0.9 + 0.2 * lay
+    base = mix(lin((0.075, 0.075, 0.092)), lin((0.19, 0.185, 0.205)), ss(0.45 * mid + 0.35 * fine + 0.2 * micro, 0.2, 0.8))
+    warm = ss(afbm(1.6, 319, 2.5, 1.0), 0.66, 0.85)
+    base = mix(base, base * lin((1.14, 1.04, 0.9)), warm * 0.7)            # 녹물·흙빛 든 켜
+    col = base * tone[..., None] * (0.85 + 0.3 * micro)[..., None]
+    col = col * (1 + 0.45 * ledge_top)[..., None]                          # 턱 윗면 (달빛 받는 쪽, 닳아 밝다)
+    col = mix(col, lin((0.025, 0.02, 0.035)), np.clip(ledge_under * 0.8 + joint * 0.85, 0, 1))
+    # 물때 줄: 턱 밑에서 아래로 흘러내린 어두운 세로 줄
+    sx_ = afbm(0.9, 320, 1.0, 6.0)                 # 세로로 아주 길쭉
+    sv = ss(fbm(1.6, 321), 0.3, 0.75)
+    stain = ss(sx_, 0.6, 0.78) * sv
+    col *= (1 - 0.35 * stain)[..., None]
+    # 이끼·지의: 턱 윗면 둘레의 흐린 초록 회색 점
+    lich = ss(fbm(0.9, 322), 0.62, 0.76) * np.clip(ledge_top * 2 + ss(fr, 0.0, 0.2) * 0.5, 0, 1)
+    col = mix(col, lin((0.06, 0.078, 0.062)), lich * 0.6)
+    save(out, "cliff", col, hgt, 9.0)
+    pth = os.path.join(out, "ground_cliff_normal.png")      # 저장소 용량: 노멀 PNG 는 최대 압축 (같은 화소)
+    Image.open(pth).save(pth, optimize=True, compress_level=9)
+
+
 MAKERS = {"grass": make_grass, "moss": make_moss, "dirt": make_dirt, "mud": make_mud,
           "rock": make_rock, "path": make_path, "leaves": make_leaves, "ash": make_ash}
+EXTRA = {"cliff": make_cliff}     # w7: 지형 층이 아닌 텍스처 (산 벽 덮개)
 
 if __name__ == "__main__":
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
-    names = sys.argv[2].split(",") if len(sys.argv) > 2 else list(MAKERS)
+    names = sys.argv[2].split(",") if len(sys.argv) > 2 else list(MAKERS) + list(EXTRA)
     for n in names:
-        MAKERS[n](out)
+        (MAKERS.get(n) or EXTRA[n])(out)

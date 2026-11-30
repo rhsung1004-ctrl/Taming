@@ -93,8 +93,18 @@ DETAILS = [  # 풀 종류, 칸(1 m²)당 최대 포기 수, 크기
 # 눈높이 0~30 m 가 '풀만 깔린 둔덕'으로 보이는 것을 푼다. 풀처럼 지형 detail 인스턴싱이라 그리는 물체 예산을 쓰지 않는다.
 # 크기는 BlenderKit 권장보다 크게 잡았다 (돌 8 cm·잔가지 3 cm 그대로는 눈높이 8 m 넘으면 안 읽혔다)
 CLUTTER = [  # 이름, 칸(1 m²)당 최대 개수, 크기, 최대 기울기(도)
-    ("pebbles_a", 0.9, 1.1, 2.2, 35), ("twigs_a", 0.8, 0.9, 1.5, 25), ("bones_bits", 0.6, 1.0, 1.6, 25),
-    ("leaf_litter", 0.9, 0.9, 1.6, 14), ("shrub_dry", 0.8, 1.1, 2.1, 30), ("mushrooms_glow", 0.5, 0.9, 1.6, 20)]
+    # w7: 최대 개수를 맨땅 얼룩(GP_*) 안에서 칸당 1~2.5 개가 되게 올렸다. 얼룩 밖 들판 개수는 그대로 (CLUTTER_FIELD_MAX 로 맞춘다)
+    # 작은 돌·마른 덤불은 비탈(너덜)에도 놓이게 최대 기울기를 35° → 40°, 30° → 38° 로 (검토 자리 V4·N4 앞이 27~36° 비탈이었다)
+    ("pebbles_a", 2.5, 1.1, 2.2, 40), ("twigs_a", 1.6, 0.9, 1.5, 25), ("bones_bits", 1.4, 1.0, 1.6, 25),
+    ("leaf_litter", 2.0, 0.9, 1.6, 14), ("shrub_dry", 1.0, 1.1, 2.1, 38), ("mushrooms_glow", 0.5, 0.9, 1.6, 20)]
+CLUTTER_FIELD_MAX = {"pebbles_a": 0.9, "twigs_a": 0.8, "bones_bits": 0.6, "leaf_litter": 0.9, "shrub_dry": 0.8, "mushrooms_glow": 0.5}   # w7 전 최대 개수 (얼룩 밖 밀도 기준)
+# w7: 땅 가까이 0~15 m (검토 wr3 1번: 게임 카메라 앞 0~15 m 가 v2 와 같은 풀 비탈이었다). 작은 돌·잎은 30~60 cm 풀 사이에 묻혀 맨흙 위에서만 보였다 →
+# 3~8 m 맨땅 얼룩(자갈 / 낙엽·잔가지 / 뼈)에서 풀을 걷고 그 위에 잡동사니를 짙게 깐다. 얼룩 가장자리에는 마른 덤불·마른 풀 테두리.
+# 지형 칠과 detail 만 바꾼다 (소품 배치·그리는 물체 수는 그대로, 풀을 걷은 만큼 화면 삼각형은 준다)
+GP_SCALE = 7.0               # 얼룩 무늬 크기 (m. fbm 진동수 1/GP_SCALE)
+GP_COVER = (0.12, 0.34)      # 걸을 땅에서 얼룩이 차지하는 넓이 (옅은 곳 ~ 짙은 곳, 45 m 무늬로 오르내린다)
+GP_GRASS = 0.85              # 얼룩 안 풀(grass_a·b·fern_a) 줄이는 비율 (grass_dead·weeds 는 반쯤)
+GP_PAINT = 0.8               # 얼룩 지형 칠 세기
 CLUTTER_ROCK = ("rock_", "cliff_", "rubble", "standing_stone", "boulder")
 CLUTTER_RUIN = ("wall_ruin", "stone_wall_low", "pillar", "arch_ruin", "stair_ruin", "crypt", "cathedral", "watchtower",
                 "gate_great", "well", "mausoleum", "shrine", "obelisk", "statue", "altar")
@@ -5094,6 +5104,7 @@ def paint(W, P):
     W.place_floor = np.maximum.reduce([ss(-vil, -60, -35), ss(-cd, -50, -28), ss(-gd, -40, -22), ss(-td, -26, -14)]).astype(np.float32)
     # v3 채움: 땅 변화 — 움푹한 곳 이끼·진흙, 마루 바위, 마른 도랑 바닥, 밭 턱 비탈의 흙
     paint_fill(W, over, n1, n2, n3)
+    ground_patches(W, P, over)          # w7: 맨땅 얼룩 (자갈·낙엽·뼈)
     over("rock", ss(sl, 0.62, 1.0) + W.mount * ss(sl, 0.32, 0.6) * 0.85)
     # w5: 벽 발치 너덜 비탈 (흙·바위가 얼룩진 돌 비탈. 길·장소 바닥은 위에서 다시 칠한다)
     ap = W.apron * (1 - W.place_floor)
@@ -5263,6 +5274,15 @@ def details(W, P):
     for k in d:
         d[k] = np.clip(d[k] * kk, 0, 1)
     log("풀 밀도: 움푹한 곳·도랑 둑 무성, 마루 성김 (합 맞춤 ×%.3f)" % kk)
+    gp = getattr(W, "gp", None)
+    if gp is not None:                      # w7: 맨땅 얼룩 안은 풀을 걷고 가장자리는 마른 풀·잡초 테두리 (합 맞춤 뒤라 풀 총량이 준다)
+        t0 = sum(float(d[k][win].sum()) for k in d)
+        for k in ("grass_a", "grass_b", "fern_a"):
+            d[k] *= (1 - GP_GRASS * gp)
+        for k in ("grass_dead", "weeds"):
+            d[k] *= (1 - 0.5 * GP_GRASS * gp)
+        d["grass_dead"] = np.clip(d["grass_dead"] + 0.3 * W.gp_rim * base, 0, 1)
+        log("맨땅 얼룩: 풀 합 ×%.3f" % (sum(float(d[k][win].sum()) for k in d) / max(t0, 1.0)))
     # 소품 자리는 비운다
     clear = np.ones(h.shape, np.float32)
     for (x, z, r, kind) in P.stamps:
@@ -5286,13 +5306,11 @@ def _near_map(shape, pts, inner, outer):
     return m
 
 
-def clutter_density(W, P, d, dry, clear):
-    """2단계 C: 땅 잡동사니 밀도 (0~1). 놓을 곳에 몰고, 50~150 m 큰 무늬로 짙고 옅음을 준다 (고른 점박이 금지)"""
-    active = [c for c in CLUTTER if c[0] in P.meta]
-    if not active:
-        return
-    X, Z, h, sl, lw = W.X, W.Z, W.h, W.slope, W.lw
-    shape = h.shape
+def prop_near(W, P):
+    """w7: 소품 둘레 띠 지도 (바위·폐허·무덤·나무). paint 의 맨땅 얼룩과 clutter_density 가 함께 쓴다 (한 번만 만든다)"""
+    if getattr(W, "_near", None) is not None:
+        return W._near
+    shape = W.h.shape
     pts = {"rock": [], "ruin": [], "grave": [], "tree": []}
     for o in P.objects:
         a = o["a"]
@@ -5308,10 +5326,67 @@ def clutter_density(W, P, d, dry, clear):
             pts["ruin"].append((x, z, fp))
     for t in P.trees:                                  # 지형 나무 (고목 숲)
         pts["tree"].append((t[1], t[2], 1.2 * t[4]))
-    rock_n = _near_map(shape, pts["rock"], 0.3, 3.0)
-    ruin_n = _near_map(shape, pts["ruin"], 0.3, 3.5)
-    grave_n = _near_map(shape, pts["grave"], 0.5, 4.0)
-    tree_n = _near_map(shape, pts["tree"], 0.5, 4.5)
+    W._near = {"rock": _near_map(shape, pts["rock"], 0.3, 3.0), "ruin": _near_map(shape, pts["ruin"], 0.3, 3.5),
+               "grave": _near_map(shape, pts["grave"], 0.5, 4.0), "tree": _near_map(shape, pts["tree"], 0.5, 4.5)}
+    return W._near
+
+
+def ground_patches(W, P, over):
+    """w7: 맨땅 얼룩 (3~8 m, 걸을 땅의 7~26%). W.gp (세기 0~1), W.gp_rim (가장자리 띠), W.gp_kind (자갈·낙엽·뼈 비율) 을 두고 지형을 칠한다"""
+    X, Z, h, sl = W.X, W.Z, W.h, W.slope
+    nr = prop_near(W, P)
+    (bx0, bz0), (bx1, bz1) = BOUNDS
+    inb = np.zeros(h.shape, np.float32)
+    inb[bz0:bz1, bx0:bx1] = 1
+    walk = inb * (1 - ss(sl, 0.7, 0.9)) * (1 - ss(W.mount, 0.3, 0.55)) * (1 - W.place_floor)      # 비탈·산기슭 너덜도 (자갈 얼룩)
+    hw = W.road_hw
+    walk *= ss(W.road_dist, hw + 0.5, hw + 2.5)                       # 길 위·길 가장자리는 길 칠 그대로
+    for c, r, lev in ((SWAMP, SWAMP_R + 40, W.swamp_level), (LAKE, LAKE_R + 30, W.lake_level)):
+        dd = np.sqrt((X - c[0]) ** 2 + (Z - c[1]) ** 2)
+        walk *= 1 - (dd < r) * ss(-(h - lev), -0.6, -0.05)           # 물가 아래는 뺀다
+    walk *= 1 - W.pool_mask * ss(-(h - W.pool_level), -0.4, -0.05)
+    pn = fbm(X, Z, 1 / GP_SCALE, 2, 2201) + 0.35 * fbm(X, Z, 1 / (GP_SCALE * 0.45), 1, 2202)
+    m = walk > 0.5
+    sv = pn[m]
+    t_lo, t_hi = np.quantile(sv, 1 - GP_COVER[1]), np.quantile(sv, 1 - GP_COVER[0])
+    dens = ss(fbm(X, Z, 1 / 45.0, 2, 2204), -0.35, 0.35)
+    dens = np.clip(dens + 0.5 * nr["rock"] + 0.4 * nr["ruin"] + 0.4 * nr["grave"] + 0.3 * nr["tree"] + 0.3 * W.crest, 0, 1)   # 소품 둘레·마루는 짙게
+    thr = t_hi + (t_lo - t_hi) * dens
+    gp = ss(pn, thr, thr + 0.07) * walk
+    rim = ss(pn, thr - 0.1, thr - 0.015) * (1 - ss(pn, thr + 0.01, thr + 0.06)) * walk
+    kn = fbm(X, Z, 1 / 28.0, 2, 2203)
+    forest = W.forest
+    ex = ((X - GRAVE_C[0]) / GRAVE_R[0]) ** 2 + ((Z - GRAVE_C[1]) / GRAVE_R[1]) ** 2
+    gy = ss(-ex, -1.25, -0.8)
+    steep = ss(sl, 0.3, 0.6)                                          # 비탈은 자갈(너덜) 얼룩
+    stony = np.clip(0.5 + 0.9 * kn + 0.6 * W.crest + 0.9 * nr["rock"] + 0.6 * nr["ruin"] - 0.9 * forest - 0.5 * nr["tree"] + 1.2 * steep, 0, 1)
+    litter = np.clip(0.5 - 0.9 * kn + 1.0 * forest + 0.9 * nr["tree"] + 0.4 * W.hollow - 0.8 * steep, 0, 1)
+    bone = np.clip(1.1 * nr["grave"] + 0.7 * gy + 0.5 * ss(fbm(X, Z, 1 / 70.0, 2, 2205), 0.35, 0.6), 0, 1)
+    s = stony + litter + bone + 1e-4
+    stony, litter, bone = stony / s, litter / s, bone / s
+    a = gp * GP_PAINT
+    over("dirt", a * (0.55 * stony + 0.35 * litter + 0.6 * bone))
+    over("rock", a * stony * 0.45 * ss(kn, -0.2, 0.4))
+    over("leaves", a * litter * 0.85)
+    over("ash", a * bone * 0.25)
+    W.gp, W.gp_rim = gp.astype(np.float32), rim.astype(np.float32)
+    W.gp_kind = (stony.astype(np.float32), litter.astype(np.float32), bone.astype(np.float32))
+    win = m
+    log("맨땅 얼룩 (w7): 걸을 땅의 %.1f%% (세기 0.5 넘는 곳), 가장자리 띠 %.1f%%, 자갈 %.2f · 낙엽 %.2f · 뼈 %.2f" % (
+        100 * float((gp[win] > 0.5).mean()), 100 * float((rim[win] > 0.5).mean()),
+        float((gp * stony)[win].sum() / max(gp[win].sum(), 1)), float((gp * litter)[win].sum() / max(gp[win].sum(), 1)),
+        float((gp * bone)[win].sum() / max(gp[win].sum(), 1))))
+
+
+def clutter_density(W, P, d, dry, clear):
+    """2단계 C: 땅 잡동사니 밀도 (0~1). 놓을 곳에 몰고, 50~150 m 큰 무늬로 짙고 옅음을 준다 (고른 점박이 금지)"""
+    active = [c for c in CLUTTER if c[0] in P.meta]
+    if not active:
+        return
+    X, Z, h, sl, lw = W.X, W.Z, W.h, W.slope, W.lw
+    shape = h.shape
+    nr = prop_near(W, P)
+    rock_n, ruin_n, grave_n, tree_n = nr["rock"], nr["ruin"], nr["grave"], nr["tree"]
     macro = ss(fbm(X, Z, 1 / 110, 3, 2101), -0.45, 0.4)         # 큰 무늬 (짙은 들판 / 옅은 들판)
     clump = ss(fbm(X, Z, 1 / 18, 2, 2102), -0.1, 0.45)          # 덩이 (몇 m 크기로 모인다)
     clump2 = ss(fbm(X, Z, 1 / 9, 2, 2103), 0.0, 0.5)
@@ -5340,6 +5415,20 @@ def clutter_density(W, P, d, dry, clear):
         * (0.15 + 0.85 * clump) * (0.3 + 0.7 * macro) * (1 - gy * 0.75)
     out["mushrooms_glow"] = np.maximum.reduce([W.forest * 0.7 * clump2, tree_n * W.forest * 0.6, damp * 0.6, hollow * 0.35 * (W.forest + 0.3)]) \
         * ss(clump, 0.25, 0.7)
+    # w7: 들판 밀도는 예전 최대 개수 기준 → 새 최대 개수로 나눠 같은 개수를 지킨다. 맨땅 얼룩 안은 짙게 (칸당 최대 개수까지)
+    mx = {c[0]: c[1] for c in CLUTTER}
+    for k in out:
+        out[k] = out[k] * (CLUTTER_FIELD_MAX.get(k, mx[k]) / mx[k])
+    gp = getattr(W, "gp", None)
+    if gp is not None:
+        st, li, bo = W.gp_kind
+        rim = W.gp_rim
+        v = 0.75 + 0.25 * clump2
+        out["pebbles_a"] = np.maximum(out["pebbles_a"], gp * (0.85 * st + 0.25 * li + 0.35 * bo) * v)
+        out["leaf_litter"] = np.maximum(out["leaf_litter"], gp * (0.8 * li + 0.15 * st + 0.2 * bo) * v)
+        out["twigs_a"] = np.maximum(out["twigs_a"], gp * (0.6 * li + 0.2 * st + 0.25 * bo) * v)
+        out["bones_bits"] = np.maximum(out["bones_bits"], gp * (0.75 * bo + 0.08 * st) * v)
+        out["shrub_dry"] = np.maximum(out["shrub_dry"], (rim * 0.7 + gp * 0.12) * (0.5 + 0.5 * clump) * (1 - 0.5 * W.forest))
     for name, _, _, _, mslope in active:
         flat = 1 - ss(sl, math.tan(math.radians(mslope)) * 0.8, math.tan(math.radians(mslope)) * 1.1)
         d[name] = np.clip(out[name] * flat * keep * dry * clear, 0, 1).astype(np.float32)
@@ -5832,6 +5921,11 @@ def main():
         os.makedirs(terr, exist_ok=True)
         for n, _, _ in LAYERS:
             groundtex.MAKERS[n](terr)
+    if not os.path.exists(os.path.join(terr, "ground_cliff_albedo.jpg")):     # w7: 산 벽 덮개 전용 바위 (지형 층이 아니다)
+        log("산 벽 덮개 텍스처 만들기")
+        import groundtex
+        os.makedirs(terr, exist_ok=True)
+        groundtex.EXTRA["cliff"](terr)
     log("끝. 나무", len(P.trees), "소품", len(P.objects), "광원", len(W.lights), "물", len(water), "효과", len(W.fx),
         "장면", len(W.scenes))
     if P.missing:

@@ -32,7 +32,8 @@ SKIN_DY = 1.0                # 행 간격 (높이 m)
 SKIN_Y = (12.0, 300.0)       # 행 높이 범위 (m)
 SKIN_SLOPE = 1.1             # 덮는 지형 기울기 하한 (약 48°. 걸을 수 있는 한계 1.0~1.19 와 같은 띠)
 SKIN_ROW_SLOPE = 0.8         # 위아래 이웃 행 사이 면 기울기 하한 (이보다 눕으면 지층 턱 → 덮개를 끊는다. 0.5 로 낮추면 턱을 덮어 버려 벽이 다시 뭉개졌다)
-SKIN_COL_JUMP = 2.0          # 옆 열 사이 깊이 차 ÷ 열 간격 상한 (광선에 63° 넘게 빗긴 면 = 능선 옆면·봉인문 골은 지형 그대로)
+SKIN_COL_JUMP = 3.0          # 옆 열 사이 깊이 차 ÷ 열 간격 상한 (광선에 72° 넘게 빗긴 면 = 능선 옆면·봉인문 골은 지형 그대로).
+                             # w7: 2.0 (63°) 은 63° 안팎으로 빗긴 벽에서 열마다 붙었다 끊겼다 해 1~2 열 세로 틈(검은 세로 줄·옆 끝 계단 톱니)이 4천여 곳 생겼다
 SKIN_FACING = 0.25           # 면이 광선 반대쪽(골짜기)을 보는 정도 하한 (접힌 칸 빼기)
 SKIN_MIN_RUN = 3             # 같은 행에서 이어진 칸이 이보다 짧은 덮개 조각은 뺀다 (부스러기)
 SKIN_TILE = 6.0              # 바위 텍스처 한 장이 덮는 크기 (m). 지형 바위 층(11 m)보다 촘촘하게 (30~75 m 에서 결이 보이게)
@@ -40,23 +41,34 @@ SKIN_BASE = 0.35             # 덮개를 지형 앞으로 띄우는 기본 거�
 SKIN_CLEAR = 0.25            # 덮개 칸 둘레(±반 칸)에서 가장 앞으로 나온 땅보다 적어도 이만큼(m) 앞에 정점을 둔다 (지형이 비쳐 나오지 않게)
 SKIN_HOLE_FILL = 2           # 작은 구멍 메우기 횟수: 둘레 8 정점 중 7 넘게 덮인 정점, 둘레 넷 중 셋 넘게 덮인 칸 (벽 가운데 작은 구멍 = 가장자리가 묻혀 검은 웅덩이처럼 보였다)
 SKIN_HOLE_RUN = 3            # 같은 행에서 양쪽이 덮인 이 칸 수 이하의 빈 줄은 메운다 (더 길면 지층 턱으로 둔다)
+SKIN_FILL_JUMP = (5.0, 2.5)  # w7: 틈 메우기로 더하는 칸의 기하 한계: 옆 열 깊이 차 ÷ 열 간격, 위아래 행 깊이 차 (m).
+                             # (다수결에만 위아래 1.0 m 를 따로 거는 시험은 눈높이 렌더 차이가 없어 쓰지 않았다)
+SKIN_SMOOTH = 2              # w7: 가장자리 다수결 횟수 (3×3 에서 자기 포함 3 칸 이하면 뺀다 = 한 행짜리 이빨, 6 칸 이상이면 더한다 = 한 칸 홈·한 행 틈)
+SKIN_ENCLOSED = 40           # w7: 둘레가 모두 덮인 갇힌 구멍은 이 칸 수까지 메운다 (가장자리가 묻혀 검은 웅덩이·벌집으로 보였다)
 SKIN_SINK = 0.3              # 덮개 가장자리 정점을 지형 속으로 넣는 깊이 (m)
 SKIN_CAP = (0.5, 1.4)        # 지층(8~25 m) 윗부분 처마가 튀어나오는 정도 (m): 기본 + 단단함 × 범위
 SKIN_CAP_F = (0.7, 0.86)     # 층 안 높이 비율에서 처마가 솟는 구간 (짧을수록 처마 밑이 깊게 파인다)
 SKIN_BED = (1.2, 4.0)        # 층 안 잔 층(켜) 두께 범위 (m). 켜마다 앞뒤로 조금 나오고 들어가며, 켜 밑동이 파여 가로 그늘 줄이 생긴다
-SKIN_BED_OFF = 0.45          # 켜마다 앞뒤로 나오고 들어가는 양 (m, ± × (0.6 + 단단함))
+SKIN_BED_OFF = 0.3           # 켜마다 앞뒤로 나오고 들어가는 양 (m, ± × (0.6 + 단단함))
 SKIN_BED_CUT = 0.35          # 켜 밑동이 파인 깊이 (m)
 SKIN_JOINT = (3.5, 10.0)     # 세로 절리 간격 범위 (m, 켜마다 다르고 엇갈린다) → 덩이마다 앞뒤로 ± SKIN_BLOCK
-SKIN_BLOCK = 0.45            # 절리 덩이가 앞뒤로 엇갈리는 양 (m. 둥근 구멍(벌집)은 덩이가 아니라 작은 빈 칸 가장자리를 묻은 탓이었다 → SKIN_HOLE_FILL·SKIN_ROW_SLOPE 로 고침). 덩이마다 면이 좌우·위아래로 조금씩 기울어(SKIN_FACET) 깨진 면처럼 빛이 다르게 든다
+SKIN_BLOCK = 0.22            # 절리 덩이가 앞뒤로 엇갈리는 양 (m. 둥근 구멍(벌집)은 덩이가 아니라 작은 빈 칸 가장자리를 묻은 탓이었다 → SKIN_HOLE_FILL·SKIN_ROW_SLOPE 로 고침). 덩이마다 면이 좌우·위아래로 조금씩 기울어(SKIN_FACET) 깨진 면처럼 빛이 다르게 든다
 SKIN_FACET = (0.15, 0.25)    # 덩이 면 기울기 (좌우 m/m, 위아래 켜 안에서 m). 덩이마다 빛이 다르게 들어 깨진 면으로 읽힌다 (0.06·0.15 는 벽이 다시 뭉개졌다)
-SKIN_JOINT_CUT = 0.2         # 절리 틈이 파인 깊이 (m)
-SKIN_BULGE = 0.5             # 큰 부풂 (m, 50 m 무늬)
+SKIN_JOINT_CUT = 0.15        # 절리 틈이 파인 깊이 (m)
+SKIN_BULGE = 0.3             # 큰 부풂 (m, 50 m 무늬). w7: 0.5 → 0.3 (부푼 눈더미처럼 보였다)
 SKIN_REL_MIN = 1.1           # 요철 합을 이만큼 앞으로 민다 (m). 더 깊이 파인 곳은 기본 거리(SKIN_BASE)에서 평평하게 멈춘다 (지형 속으로 들어가지 않게)
 SKIN_FOOT_FADE = (1.0, 6.0)  # 매끈하게 고른 발치 선 위 이 높이(m) 사이에서 요철이 0 → 다 든다 (발치에 선 사람이 덮개에 파묻히지 않게)
-SKIN_FOOT_DIP = 2.5          # 발치 선 위 이 높이(m)까지 덮개가 지형 속(−SKIN_SINK)에서 SKIN_BASE 로 올라온다 (아래 경계가 계단으로 보이지 않게)
+SKIN_FOOT_DIP = 1.2          # 발치 선 위 이 높이(m)까지 덮개가 지형 속(−SKIN_FOOT_SINK)에서 SKIN_BASE 로 올라온다.
+                             # w7: 2.5 → 1.2. 덮개와 땅이 15° 남짓으로 비스듬히 만나 만나는 선이 1.25 m 톱니로 보였다 → 더 가파르게 만나게
+SKIN_FOOT_SINK = 0.6         # w7: 발치 선 아래 덮개를 지형 속으로 넣는 깊이 (m, 가장자리 SKIN_SINK 보다 깊게)
 SKIN_FOOT_EXT = 2.0          # 발치 선 아래로 덮개를 더 내리는 높이 (m, 덜 가파른 너덜 위. 지형 속에 묻힌다)
 SKIN_FOOT_SMOOTH = (4, 6)    # 발치 선 고르기: 옆 ±4 열의 가장 낮은 발치 → ±6 열 평균 두 번
-SKIN_SIDE_FADE = (0.35, 0.7) # 옆 가장자리에서 1·2 번째 정점의 요철 비율 (3 번째부터 1)
+SKIN_SIDE_FADE = (0.15, 0.35, 0.6, 0.85)   # 옆 가장자리에서 1~4 번째 정점의 요철 비율 (5 번째부터 1). w7: 2 → 4 정점 (처마 끝이 계단으로 끊겨 보였다)
+SKIN_SIDE_STEP = 0.3         # w7: 옆 열(1.25 m)로 갈 때 요철 d 가 바뀔 수 있는 양 (m). 기운 지층 경계·켜·덩이에서 d 가 옆으로 3 m 씩 뚝 끊기면
+                             # 옆을 보는 면이 생겨 벽을 비스듬히 볼 때 그 뒷면이 긴 검은 틈(N6·N8)·세모 구멍으로 보였다 → 높은 쪽을 비탈로 깎는다 (지형 자체의 깊이 차는 그대로)
+SKIN_OVERHANG = 0.2          # w7: 위로 한 행(1 m) 갈 때 덮개가 앞으로 더 나올 수 있는 양 (m). 처마·켜·덩이가 겹쳐 4 m 넘게 튀어나온 처마 밑이
+                             # 달빛을 못 받아 긴 검은 틈(칼자국)·둥근 검은 구멍(벌집)으로 보였다 → 처마 밑은 비스듬한 면이 된다 (턱 윗면은 그대로).
+                             # 0.5 시험: 눈높이 렌더 차이는 거의 없고 처마 밑 파임(턱 위 정점 d > 1 m)이 148 → 1,038 로 늘어 0.2 로 둔다
 SKIN_UV_WARP = 0.7           # u 를 흔드는 양 (m, 21 m 무늬. 세로 반복 무늬가 격자로 줄 서지 않게)
 SKIN_SEAM_BLEND = 60.0       # 둘레 이음매(열 0 = 마지막 열) 앞 이 길이(m)에서 노이즈를 처음 값으로 섞는다
 SKIN_CHUNK = (64, 48)        # 조각 크기 (열 수, 행 수) = 약 80 m × 48 m
@@ -67,6 +79,9 @@ SKIN_STRIP = (2048, 0.25)    # 지층 밝기 띠 텍스처: 줄 수, 한 줄 높
 SKIN_STRIP_W = (64, 360.0)   # 띠 텍스처 가로 칸 수, 가로 한 번 되풀이 길이 (m, 둘레 길이를 나누어 떨어지게 맞춘다). 칸마다 띠 진하기 0.35~1
 SKIN_KEEP_NEAR = ("rock", "cliff", "rubble", "roots", "stump", "log", "bush", "bramble", "fern", "grass", "weeds", "reed",
                   "vine", "moss", "flower", "mushroom", "bones", "skull")   # 덮개와 겹쳐도 되는 소품 (이름이 이것으로 시작). 나머지는 덮개에 구멍
+SKIRT = 2.0                  # w7: 읽는 쪽(read, Unity CliffMesh)이 조각 테두리 칸 변마다 덧붙이는 치마 깊이 (m, 벽 속으로 수평).
+                             # 이웃 조각의 LOD 가 다르면(150·300 m 경계) 테두리 정점이 어긋나 틈이 났고, 그 뒤 지형이 덮개 그림자 속이라 긴 검은 틈(N6·R2)으로 보였다.
+                             # 치마는 바깥(이웃 조각 쪽)을 보는 한쪽 면이라 같은 LOD 끼리는 덮개 뒤에 숨는다. 파일 형식은 그대로 (읽는 쪽이 만든다)
 MAGIC = b"NCLF"
 VERSION = 1
 
@@ -154,6 +169,68 @@ def _noise_uq(U, Q, freq, oct_, seed, Lu, ridge=False):
     return a
 
 
+def _enclosed(q, geo, nmax):
+    """w7: 빈 칸(~q)의 4-연결 덩이 가운데 격자 테두리에 닿지 않고 nmax 칸 이하이며 모든 칸이 geo 인 것 (메울 칸 마스크)"""
+    m = ~q
+    A, Bn = m.shape
+    parent = [0]
+    runs = []
+    prev = []
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for b in range(Bn):
+        col = m[:, b]
+        if not col.any():
+            prev = []
+            continue
+        dif = np.diff(np.concatenate([[0], col.astype(np.int8), [0]]))
+        st = np.nonzero(dif == 1)[0]
+        en = np.nonzero(dif == -1)[0]
+        cur = []
+        pi = 0
+        for a0, a1 in zip(st, en):
+            rid = len(parent)
+            parent.append(rid)
+            while pi < len(prev) and prev[pi][1] <= a0:
+                pi += 1
+            k = pi
+            while k < len(prev) and prev[k][0] < a1:
+                ra, rb = find(rid), find(prev[k][2])
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
+                k += 1
+            cur.append((a0, a1, rid))
+            runs.append((b, a0, a1, rid))
+        prev = cur
+    size, bad = {}, set()
+    for b, a0, a1, rid in runs:
+        r = find(rid)
+        size[r] = size.get(r, 0) + (a1 - a0)
+        if b == 0 or b == Bn - 1 or a0 == 0 or a1 == A or not geo[a0:a1, b].all():
+            bad.add(r)
+    out = np.zeros_like(q)
+    for b, a0, a1, rid in runs:
+        r = find(rid)
+        if r not in bad and size[r] <= nmax:
+            out[a0:a1, b] = True
+    return out
+
+
+def _side_limit(d, used, L):
+    """w7: 같은 행에서 이웃 열과의 d 차가 L 을 넘지 않게 높은 쪽을 낮춘다 (쓰이는 정점끼리만, 앞뒤로 한 번씩)"""
+    a = np.where(used, d, np.inf)
+    n = a.shape[0]
+    for i in range(1, n):
+        a[i] = np.minimum(a[i], np.where(used[i] & used[i - 1], a[i - 1] + L, np.inf))
+    for i in range(n - 2, -1, -1):
+        a[i] = np.minimum(a[i], np.where(used[i] & used[i + 1], a[i + 1] + L, np.inf))
+    return np.where(used, a, d)
+
+
 def _erode_cols(ok, it):
     """같은 행 안에서 덮개 가장자리(옆)까지의 정점 수 (0 = 가장자리, it 이상은 it)"""
     dist = np.where(ok, it, 0).astype(np.int32)
@@ -201,6 +278,17 @@ def _quads(G, step):
         nh = np.zeros(q.shape, np.int32); nv = np.zeros(q.shape, np.int32)
         nh[1:] += q[:-1]; nh[:-1] += q[1:]; nv[:, 1:] += q[:, :-1]; nv[:, :-1] += q[:, 1:]
         q = q | (hq & (nh + nv >= 3))
+    # w7: 메워도 되는 칸 (네 모서리가 땅에 닿았고, 옆·위아래 깊이 차가 SKIN_FILL_JUMP 안, 접히지 않음)
+    cj2 = np.abs(t[1:, :] - t[:-1, :]) <= SKIN_FILL_JUMP[0] * ds
+    rj2 = np.abs(t[:, 1:] - t[:, :-1]) <= SKIN_FILL_JUMP[1] * step
+    geo = hq & cj2[:, :-1] & cj2[:, 1:] & rj2[:-1, :] & rj2[1:, :] & (np.abs(inward) >= 0.1)
+    # w7: 가장자리 다수결 (한 행짜리 이빨은 깎고, 한 칸 홈·한 행 틈·한 열 틈은 메운다 → 옆 끝 계단·세로 틈이 준다)
+    for _ in range(SKIN_SMOOTH):
+        qp = np.pad(q, 1).astype(np.int32)
+        cnt = sum(qp[1 + a:1 + a + q.shape[0], 1 + b:1 + b + q.shape[1]] for a in (-1, 0, 1) for b in (-1, 0, 1))
+        q = (q & (cnt >= 4)) | (geo & (cnt >= 6))
+    # w7: 갇힌 작은 구멍 (둘레가 모두 덮인 빈 칸 덩이, SKIN_ENCLOSED 칸까지): 메울 수 있는 칸이면 메운다
+    q = q | _enclosed(q, geo, SKIN_ENCLOSED)
     # 짧은 가로 구멍: 같은 행에서 양쪽이 덮인 SKIN_HOLE_RUN 칸 이하의 빈 칸 줄 (작은 턱 하나로 빠진 2 × 2 구멍 → 가장자리가 묻혀 둥근 구멍이 났다).
     # 더 긴 빈 줄은 지층 턱이라 그대로 둔다
     nv = np.zeros(q.shape, np.int32); nv[:, 1:] += q[:, :-1]; nv[:, :-1] += q[:, 1:]
@@ -215,7 +303,7 @@ def _quads(G, step):
         ends = np.concatenate([miss[br], [miss[-1]]])
         for a, b in zip(starts, ends):
             if b - a + 1 <= SKIN_HOLE_RUN and a > 0 and b < len(col) - 1 and col[a - 1] and col[b + 1] \
-                    and hq[a:b + 1, j].all() and (nv[a:b + 1, j] >= 1).all():
+                    and geo[a:b + 1, j].all():          # w7: 위아래 이웃 조건(nv) 대신 기하 한계 — 긴 세로 틈(열 1~3 개 폭)도 메운다
                 fill[a:b + 1, j] = True
     q = q | fill
     # 부스러기 빼기: 같은 행에서 SKIN_MIN_RUN 칸보다 짧게 이어진 조각, 위아래 이웃이 하나도 없는 칸
@@ -418,11 +506,23 @@ def displace(G, q_ok, step, B, hard, tilt, foot_y, BEDS):
     fade = ss(dfoot, SKIN_FOOT_FADE[0], SKIN_FOOT_FADE[1])
     # 묻는 깊이: 덜 가파른 땅(발치 아래 너덜)에서는 수평으로 더 깊이 (수직으로 SKIN_SINK 넘게 땅 속이게)
     sk = SKIN_SINK * np.maximum(1.0, 1.0 / np.maximum(G["slope"][sl], 0.25))
-    base = -sk + (SKIN_BASE + sk) * ss(dfoot, 0.0, SKIN_FOOT_DIP)
-    dist = _erode_cols(used, 3)
-    sidef = np.select([dist <= 0, dist == 1, dist == 2], [0.0, SKIN_SIDE_FADE[0], SKIN_SIDE_FADE[1]], 1.0)
+    skf = np.maximum(sk, SKIN_FOOT_SINK)
+    base = -skf + (SKIN_BASE + skf) * ss(dfoot, 0.0, SKIN_FOOT_DIP)
+    nf = len(SKIN_SIDE_FADE)
+    dist = _erode_cols(used, nf + 1)
+    sidef = np.select([dist <= 0] + [dist == k + 1 for k in range(nf)], [0.0] + list(SKIN_SIDE_FADE), 1.0)
     d = base + np.maximum(rel + SKIN_REL_MIN, 0) * fade * sidef
-    d = np.where(edge, -sk, d)
+    d = np.where(edge, -np.where(dfoot < SKIN_FOOT_DIP, skf, sk), d)
+    # w7: 옆 열 사이 요철 차 한계 (높은 쪽을 깎는 최소 포락선, 앞뒤 두 번) → 처마 밑 기울기 한계 → 옆 한 번 더
+    Ls = SKIN_SIDE_STEP * step
+    d = _side_limit(d, used, Ls)
+    # 처마 밑 기울기 한계 — 아래 정점보다 SKIN_OVERHANG × 행 높이 넘게 앞으로 나오지 않게 (밑 가장자리에서는 땅 속에서 천천히 나온다)
+    dyl = SKIN_DY * step
+    for j in range(1, nj):
+        both = used[:, j] & used[:, j - 1]
+        lim = d[:, j - 1] + (T[:, j] - T[:, j - 1]) + SKIN_OVERHANG * dyl
+        d[:, j] = np.where(both & ~edge[:, j], np.minimum(d[:, j], lim), d[:, j])
+    d = _side_limit(d, used, Ls)
     Td = T - d
     # 칸 사이로 땅이 비쳐 나오지 않게 (가장자리 정점은 일부러 묻는다)
     ts = G["tsafe"]
@@ -681,6 +781,47 @@ def _unoct(ox, oy):
     return v / np.linalg.norm(v, axis=-1, keepdims=True)
 
 
+def _skirts(pos, nrm, uv, tri, idx, qm2, ni, nj, cols, vi, t):
+    """w7: 조각 테두리 칸 변마다 치마 (변의 두 정점을 열 법선 방향(벽 속)으로 SKIRT m 옮긴 두 정점 + 삼각형 둘).
+    바깥(이웃 조각 쪽)을 보게 감는다 (덮개 삼각형과 같은 감김 규칙). 법선은 원래 정점 그대로, UV 는 바깥 쪽으로 SKIRT m 민다
+    (세로 변: u ± SKIRT, 가로 변: v ± SKIRT). Unity CliffMesh 와 같은 규칙"""
+    a0 = pos[tri[0, 0]]; s = np.sign(np.dot(np.cross(pos[tri[0, 1]] - a0, pos[tri[0, 2]] - a0), nrm[tri[0, 0]])) or 1.0
+    ev = []                        # (정점 a 격자 i, j, 정점 b 격자 i, j, 바깥 방향 종류)
+    js = np.nonzero(qm2[:, 0])[0]
+    ev += [(0, j, 0, j + 1, "L") for j in js]
+    js = np.nonzero(qm2[:, -1])[0]
+    ev += [(ni - 1, j, ni - 1, j + 1, "R") for j in js]
+    is_ = np.nonzero(qm2[0, :])[0]
+    ev += [(i, 0, i + 1, 0, "D") for i in is_]
+    is_ = np.nonzero(qm2[-1, :])[0]
+    ev += [(i, nj - 1, i + 1, nj - 1, "U") for i in is_]
+    if not ev:
+        return pos, nrm, uv, tri
+    P2, N2, U2, T2 = [], [], [], []
+    base = len(pos)
+    for k, (ia, ja, ib, jb, kind) in enumerate(ev):
+        A, B = idx[ja * ni + ia], idx[jb * ni + ib]
+        da = np.array([cols[ia, 2], 0.0, cols[ia, 3]]) * SKIRT
+        db = np.array([cols[ib, 2], 0.0, cols[ib, 3]]) * SKIRT
+        P2 += [pos[A] + da, pos[B] + db]
+        N2 += [nrm[A], nrm[B]]
+        duv = {"L": (-SKIRT, 0.0), "R": (SKIRT, 0.0), "D": (0.0, -SKIRT), "U": (0.0, SKIRT)}[kind]   # 치마 깊이만큼 텍스처를 이어 붙인다 (늘어난 줄무늬가 되지 않게)
+        U2 += [uv[A] + duv, uv[B] + duv]
+        Ap, Bp = base + 2 * k, base + 2 * k + 1
+        if kind in ("L", "R"):
+            ic = ia
+            out = np.array([-cols[ic, 3], 0.0, cols[ic, 2]]) * (1.0 if kind == "R" else -1.0)
+        else:
+            out = np.array([0.0, 1.0 if kind == "U" else -1.0, 0.0])
+        n = np.cross(pos[B] - pos[A], (pos[B] + db) - pos[A])
+        if np.sign(np.dot(n, out)) == s:
+            T2 += [(A, B, Bp), (A, Bp, Ap)]
+        else:
+            T2 += [(A, Bp, B), (A, Ap, Bp)]
+    return (np.concatenate([pos, np.array(P2)]), np.concatenate([nrm, np.array(N2, np.float32)]),
+            np.concatenate([uv, np.array(U2)]), np.concatenate([tri, np.array(T2, np.int64)]))
+
+
 def read(path, meshes=True):
     """cliffs.bin → dict(tile, lod_size, lod_end, shadow_lods, strip_q0, strip_len, strip_period, strip (줄 × 칸 × 4 u8), chunks=[dict(center, first, lv=[...])])
     lv: ni, nj, nverts, nquads, (meshes=True 이면) pos (V×3, Unity 좌표), uv (V×2, m), nrm (V×3), tri (T×3, Unity 감김: 앞면 = 골짜기 쪽)"""
@@ -721,6 +862,13 @@ def read(path, meshes=True):
             dg = _unbits(b[o:o + nb], nqa); o += nb
             rec = np.frombuffer(b, rec_t, nv, o); o += nv * rec_t.itemsize
             lv = dict(ni=ni, nj=nj, nverts=nv, nquads=nq)
+            qm2 = qm.reshape(nj - 1, ni - 1)
+            if nq:
+                nskirt = int(qm2[:, 0].sum() + qm2[:, -1].sum() + qm2[0, :].sum() + qm2[-1, :].sum())
+            else:
+                nskirt = 0
+            lv["nskirt"] = nskirt
+            lv["ntris"] = nq * 2 + nskirt * 2
             if meshes:
                 # 칸 → 삼각형 (SPEC: a=(i,j) b=(i+1,j) c=(i+1,j+1) d=(i,j+1); 대각선 0 → abc, acd / 1 → abd, bcd)
                 qm2 = qm.reshape(nj - 1, ni - 1)
@@ -741,7 +889,11 @@ def read(path, meshes=True):
                 g = dg2[jj, ii]
                 t1 = np.where(g[:, None], np.stack([a, bb, d], 1), np.stack([a, bb, cc], 1))
                 t2 = np.where(g[:, None], np.stack([bb, cc, d], 1), np.stack([a, cc, d], 1))
-                lv.update(pos=pos, uv=np.stack([u, v], 1), nrm=nrm, tri=np.concatenate([t1, t2], 0))
+                tri = np.concatenate([t1, t2], 0)
+                uvv = np.stack([u, v], 1)
+                if nq:
+                    pos, nrm, uvv, tri = _skirts(pos, nrm, uvv, tri, idx, qm2, ni, nj, cols, vi, t)
+                lv.update(pos=pos, uv=uvv, nrm=nrm, tri=tri)
             ch["lv"].append(lv)
         out["chunks"].append(ch)
     return out

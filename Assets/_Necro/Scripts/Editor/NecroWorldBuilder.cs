@@ -872,6 +872,8 @@ namespace Necro.EditorTools
         const string CliffStrataPath = GeneratedFolder + "/CliffStrata.asset";   // 지층 밝기 띠 (선형 색, 128 = ×1)
         const string CliffMatPath = WorldMatFolder + "/CliffSkin.mat";
         const string CliffRootName = "Cliffs";
+        const string CliffAlbedo = "ground_cliff_albedo.jpg";    // Terrain 폴더의 덮개 전용 바위 텍스처 (있으면 rock 층 대신)
+        const string CliffNormal = "ground_cliff_normal.png";
         const string LitShaderName = "Universal Render Pipeline/Lit";
         const float LodScreenK = 1.041f;                // 2 × tan(55° / 2): 시야 55° 에서 화면 높이 = 크기 / (이 값 × 거리)
 
@@ -969,6 +971,48 @@ namespace Necro.EditorTools
             return new Vector3(x, y, z).normalized;
         }
 
+        // 조각 테두리 치마 (cliffskin.read 의 _skirts 와 같은 규칙, 깊이 = cliffskin.SKIRT): 테두리 칸 변마다 두 정점을 열 법선 방향(벽 속)으로
+        // CliffSkirt m 옮긴 두 정점 + 삼각형 둘, 바깥(이웃 조각 쪽)을 보게 감는다. 이웃 조각의 LOD 가 다르면(150·300 m) 테두리가 어긋나 틈이 나고
+        // 그 뒤 지형이 덮개 그림자 속이라 긴 검은 틈으로 보였다. 같은 LOD 끼리는 치마가 덮개 뒤에 숨는다
+        const float CliffSkirt = 2.0f;
+        static void AddCliffSkirts(CliffLevel lv, Vector3 center, int[] index, ref Vector3[] pos, ref Vector3[] nrm, ref Vector2[] uv, ref int[] tris)
+        {
+            if (tris.Length < 3) return;
+            int ni = lv.ni, nj = lv.nj, nqi = ni - 1, nqj = nj - 1;
+            Vector3 p0 = pos[tris[0]];
+            float s = Mathf.Sign(Vector3.Dot(Vector3.Cross(pos[tris[1]] - p0, pos[tris[2]] - p0), nrm[tris[0]]));
+            if (s == 0f) s = 1f;
+            var P = new List<Vector3>(pos); var N = new List<Vector3>(nrm); var U = new List<Vector2>(uv); var T = new List<int>(tris);
+            // 변: (정점 a 의 i, j), (정점 b 의 i, j), 바깥 방향 종류 0 왼쪽 1 오른쪽 2 아래 3 위
+            var edges = new List<int[]>();
+            for (int j = 0; j < nqj; j++) if (Bit(lv.quads, j * nqi)) edges.Add(new[] { 0, j, 0, j + 1, 0 });
+            for (int j = 0; j < nqj; j++) if (Bit(lv.quads, j * nqi + nqi - 1)) edges.Add(new[] { ni - 1, j, ni - 1, j + 1, 1 });
+            for (int i = 0; i < nqi; i++) if (Bit(lv.quads, i)) edges.Add(new[] { i, 0, i + 1, 0, 2 });
+            for (int i = 0; i < nqi; i++) if (Bit(lv.quads, (nqj - 1) * nqi + i)) edges.Add(new[] { i, nj - 1, i + 1, nj - 1, 3 });
+            foreach (var e in edges)
+            {
+                int A = index[e[1] * ni + e[0]], B = index[e[3] * ni + e[2]];
+                var da = new Vector3(lv.cols[e[0] * 4 + 2], 0f, lv.cols[e[0] * 4 + 3]) * CliffSkirt;
+                var db = new Vector3(lv.cols[e[2] * 4 + 2], 0f, lv.cols[e[2] * 4 + 3]) * CliffSkirt;
+                int Ap = P.Count, Bp = P.Count + 1;
+                P.Add(pos[A] + da); P.Add(pos[B] + db);
+                N.Add(nrm[A]); N.Add(nrm[B]);
+                var duv = e[4] == 0 ? new Vector2(-CliffSkirt, 0f) : e[4] == 1 ? new Vector2(CliffSkirt, 0f) : e[4] == 2 ? new Vector2(0f, -CliffSkirt) : new Vector2(0f, CliffSkirt);
+                U.Add(uv[A] + duv); U.Add(uv[B] + duv);            // 치마 깊이만큼 텍스처를 이어 붙인다 (늘어난 줄무늬가 되지 않게)
+                Vector3 outDir;
+                if (e[4] < 2)
+                {
+                    float nx = lv.cols[e[0] * 4 + 2], nz = lv.cols[e[0] * 4 + 3];
+                    outDir = new Vector3(-nz, 0f, nx) * (e[4] == 1 ? 1f : -1f);   // 둘레 방향 (열 번호가 느는 쪽 = +)
+                }
+                else outDir = e[4] == 3 ? Vector3.up : Vector3.down;
+                var n = Vector3.Cross(pos[B] - pos[A], (pos[B] + db) - pos[A]);
+                if (Mathf.Sign(Vector3.Dot(n, outDir)) == s) { T.Add(A); T.Add(B); T.Add(Bp); T.Add(A); T.Add(Bp); T.Add(Ap); }
+                else { T.Add(A); T.Add(Bp); T.Add(B); T.Add(A); T.Add(Ap); T.Add(Bp); }
+            }
+            pos = P.ToArray(); nrm = N.ToArray(); uv = U.ToArray(); tris = T.ToArray();
+        }
+
         // 한 LOD 격자 → 메쉬 (조각 가운데 기준 좌표). 칸 (i, j): a=(i,j) b=(i+1,j) c=(i+1,j+1) d=(i,j+1), 대각선 0 → abc·acd, 1 → abd·bcd
         static Mesh CliffMesh(CliffLevel lv, Vector3 center, string name)
         {
@@ -1015,8 +1059,9 @@ namespace Necro.EditorTools
                     if (Bit(lv.diags, qk)) { tris[w++] = a; tris[w++] = bb; tris[w++] = d; tris[w++] = bb; tris[w++] = c; tris[w++] = d; }
                     else { tris[w++] = a; tris[w++] = bb; tris[w++] = c; tris[w++] = a; tris[w++] = c; tris[w++] = d; }
                 }
+            AddCliffSkirts(lv, center, index, ref pos, ref nrm, ref uv, ref tris);
             var mesh = new Mesh { name = name };
-            mesh.indexFormat = n > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            mesh.indexFormat = pos.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
             mesh.vertices = pos;
             mesh.normals = nrm;
             mesh.uv = uv;
@@ -1064,6 +1109,13 @@ namespace Necro.EditorTools
             foreach (var l in w.layers) if (l.name == "rock") rock = l;
             string albName = rock != null ? rock.albedo : "ground_rock_albedo.jpg";
             string nrmName = rock != null ? rock.normal : "ground_rock_normal.png";
+            // 덮개 전용 바위 텍스처 (월드 생성기 groundtex.make_cliff: 가로 층리·턱·세로 절리. 땅용 rock 층은 세로 벽에서 회반죽처럼 보였다).
+            // 없으면(예전 데이터) 지형 rock 층을 쓴다
+            if (File.Exists(NecroEditorUtil.FullPath(TerrainTexFolder + "/" + CliffAlbedo)))
+            {
+                albName = CliffAlbedo;
+                nrmName = File.Exists(NecroEditorUtil.FullPath(TerrainTexFolder + "/" + CliffNormal)) ? CliffNormal : nrmName;
+            }
             var alb = AssetDatabase.LoadAssetAtPath<Texture2D>(TerrainTexFolder + "/" + albName);
             var nrm = string.IsNullOrEmpty(nrmName) ? null : AssetDatabase.LoadAssetAtPath<Texture2D>(TerrainTexFolder + "/" + nrmName);
             if (alb == null) warnings.Add("산 벽 덮개: 바위 텍스처 " + TerrainTexFolder + "/" + albName + " 가 없어 흰 재질로 그려요 (git lfs pull)");
@@ -1136,7 +1188,7 @@ namespace Necro.EditorTools
                     mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
                     GameObjectUtility.SetStaticEditorFlags(lgo, flags);
                     lods.Add(new LOD(h, new Renderer[] { mr }));
-                    if (!counted) { st.cliffTris += lv.nquads * 2L; counted = true; }
+                    if (!counted) { st.cliffTris += mesh.triangles.Length / 3; counted = true; }   // 조각 테두리 치마 포함
                 }
                 var lg = go.AddComponent<LODGroup>();
                 lg.fadeMode = LODFadeMode.None;

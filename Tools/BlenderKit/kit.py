@@ -1387,7 +1387,8 @@ def _hard_edges(o, angle):
 def finish(name, highs, low_parts, extras=(), size=1024, extr=0.03, lod1=0.35, lod2=None, uv_angle=66,
            cage=None, cage_reach=0.2, hard=None, pack=False, samples=None, margin=16, margin_type='EXTEND', uv_margin=0.003,
            uv='smart', uv_weight=None, lod_rule=False, bake_groups=None, probe=None, split_cage=False, despeck=False,
-           flat_hard=None, despeck_n=None, flat_smooth=0, blob_fix=None, far_extras=None):
+           flat_hard=None, despeck_n=None, flat_smooth=0, blob_fix=None, far_extras=None,
+           backface_fix=None):
     """highs: 굽기 원본 / low_parts: 저폴리 조각 (하나로 합쳐 UV를 펴고 Main 재질)
     extras: 굽지 않고 그대로 붙이는 부품 (Glow_* 재질, Foliage 재질을 미리 입힌 것)
     lod1, lod2: LOD 비율 (Main 부분만 줄인다). None 이면 만들지 않는다.
@@ -1419,7 +1420,9 @@ def finish(name, highs, low_parts, extras=(), size=1024, extr=0.03, lod1=0.35, l
       두 그림 모두 둘레 값으로 메운다 (repair_blobs, 로그 BLOBFIX). 깊은 껍질 골 안에서 광선이 골 벽을 뚫고 반대쪽을 맞아
       생긴 경계 또렷한 검은 렌즈·구멍 점 (k1r: 고목 뿌리의 검은 구멍 점)
     (k7b) far_extras: 주면 마지막 LOD(LOD1 이상)에는 extras 대신 이것만 붙인다 (랜드마크: 덩굴 잎은 빼고 발광 부품만 남긴다,
-      assets_landmarks.finish_lm 과 같은 규칙). 이 목록의 부품은 extras 에도 들어 있어야 한다"""
+      assets_landmarks.finish_lm 과 같은 규칙). 이 목록의 부품은 extras 에도 들어 있어야 한다
+    (k8) backface_fix: True 또는 repair_backfaces 인자 dict. margin=0 일 때 굽은 노멀 z < 0 (광선이 원본 속에서 출발해 뒷면을 맞음)
+      덩어리와 그 둘레 누운 법선을 두 그림 모두 둘레 값으로 메운다 (로그 BACKFIX). k6r: 고목 뿌리 '얼굴'(검은 점 + 뒤집힌 노멀)"""
     t0 = __import__('time').time()
     low = join(low_parts)
     origin0(low)
@@ -1560,6 +1563,10 @@ def finish(name, highs, low_parts, extras=(), size=1024, extr=0.03, lod1=0.35, l
     if sentinel:
         # v3b: 메우기 전에 법선 통계 — rim(섬 경계 띠의 누운 법선) 은 비스듬히 스친 광선의 흰·검은 테두리를 잡는다
         rim, rim_s, steep, _cov, inner = normal_stats(img_n, hard_segs)
+        if backface_fix:
+            # (k8) 뒷면을 맞은 덩어리(노멀 z < 0)를 clamp_normals 전에 찾아 메운다 (repair_backfaces)
+            nbf, pbf = repair_backfaces(img_a, img_n, **(backface_fix if isinstance(backface_fix, dict) else {}))
+            print("BACKFIX", name, "blobs", nbf, "px", pbf, "(%.3f%%)" % (pbf * 100.0 / (size * size)))
         sent_mask = None
         if blob_fix:
             import numpy as np
@@ -2372,7 +2379,8 @@ def paint3(name, pal='stone', h=1.0, k=1.0, moss=0.5, moss_color=MOSS, dirt=0.6,
 
 def finish3(name, highs, low_parts, extras=(), size='auto', cage=0.006, cage_reach=0.2, hard=None, lod1=0.35, lod2=None,
             uv_angle=66, samples=8, uv_margin=0.003, uv='smart', uv_weight=None, lod_rule=True, bake_groups=None, probe=None,
-            split_cage=True, despeck=True, flat_hard=None, despeck_n=None, flat_smooth=0, blob_fix=None, far_extras=None):
+            split_cage=True, despeck=True, flat_hard=None, despeck_n=None, flat_smooth=0, blob_fix=None, far_extras=None,
+            backface_fix=None):
     """v3 마무리: 굽기 우리(cage) + UV 다시 배치(pack) + 여백 없이 굽고 빈 곳을 둘레 색으로 메우기(자홍·검정 테두리 없음).
     size: 'auto' = 가장 긴 변 1.5 m 미만 1024, 그 밖 2048 (저장소 용량 규칙, 4096 금지)
     cage: 우리 여유(m), hard: 단단한 모서리 각도(도, 석물 55 안팎·각진 바위 35~40 / 나무 None)
@@ -2383,7 +2391,7 @@ def finish3(name, highs, low_parts, extras=(), size='auto', cage=0.006, cage_rea
                   cage=cage, cage_reach=cage_reach, hard=hard, pack=True, samples=samples, margin=0, uv_margin=uv_margin,
                   uv=uv, uv_weight=uv_weight, lod_rule=lod_rule, bake_groups=bake_groups, probe=probe, split_cage=split_cage,
                   despeck=despeck, flat_hard=flat_hard, despeck_n=despeck_n, flat_smooth=flat_smooth, blob_fix=blob_fix,
-                  far_extras=far_extras)
+                  far_extras=far_extras, backface_fix=backface_fix)
 
 # ═════════════════════════ k7b: 블록 석조 칠 (wall_ruin_a v3 레시피를 묶음 전체에) ═════════════════════════
 # wall_ruin_a (v3b, 검토 두 번 통과) 의 paint3 값 그대로 + 검토의 남은 손질 둘:
@@ -2749,29 +2757,57 @@ def _grain_cutter(p, n, size, depth, rng, wall, tilt, margin, sides=7):
 #   밝기는 덧칠의 넓이·세기로 맞춘다.
 GRAVE3_MOSS = (0.015, 0.028, 0.009)      # 최종 albedo(선형) 이끼 색: sRGB ≈ (0.13, 0.18, 0.09) — 명도 0.17, hue 95° (돌색과 섞인 가장자리가 0.2·110° 안)
 GRAVE3_PAL = PAL['stone']
-GRAVE3_PAINT = dict(moss=0.6, moss_patch=1.3, moss_low=0.0, dirt=0.5, dirt_h=0.15, tooling=0.4, streaks=0.0, stains=0.9,
+# k7a A2 (2026-11-29, 미리보기 25회로 맞춤): A1 은 얼룩·물때가 모두 청색 (0.085,0.085,0.13)·(0.3,0.3,0.42) 이라 파랑 치우침 0.078,
+#   넓은 면이 한 톤의 옅은 라벤더라 '새로 다듬은 판', 받침이 짙은 이끼로 덮여 뒤 그늘 p90 −20%, gain 2.8 로 밝은 화소 0.31%.
+#   → 얼룩은 연보라·회갈 (채도는 지키고 파랑만 덜기), 짙은 얼룩을 넓게 (무늬 4.5 + 2.2 두 겹), 빗물 때 회갈 0.45,
+#   대비 0.05 (어두운 곳을 들어 평균을 맞추고 밝은 쪽은 덜 올린다), 아래 어둡게(light)·흙물(dirt) 덜, 위·틈 이끼 1.0,
+#   글자 없는 뒷면은 GRAVE3_BACK 얼룩으로 따로 낡게 (앞면 밝기는 그대로)
+GRAVE3_PAINT = dict(moss=1.0, moss_patch=1.3, moss_low=0.0, dirt=0.3, dirt_h=0.15, tooling=0.4, streaks=0.0, stains=0.9,
                     lichen=0.0, edge=0.5, edge_w=0.008, edge_gain=0.42, edge_mode='attr', edge_break=0.45, edge_break_scale=3.0,
-                    piece_val=0.06, cavity=0.9, contrast=0.22, pivot=0.2, gain=1.9, light=0.85, hue_var=0.5,
+                    piece_val=0.06, cavity=0.9, contrast=0.05, pivot=0.2, gain=2.5, light=0.55, hue_var=0.5,
                     hcav=0.85, hcav_d=0.003)
-GRAVE3_WEATHER = dict(rain=1.0, rain_h=0.65, rain_color=(0.45, 0.43, 0.43), rain_cover=0.75, rain_w=6.0,
-                      mud=0.85, mud_h=0.4, mud_color=(0.1, 0.088, 0.075), moss=1.0, moss_h=0.45, moss_top=0.5, moss_color=GRAVE3_MOSS,
+GRAVE3_WEATHER = dict(rain=1.0, rain_h=0.65, rain_color=(0.45, 0.4, 0.37), rain_cover=0.8, rain_w=6.0,
+                      mud=0.55, mud_h=0.4, mud_color=(0.14, 0.115, 0.09), moss=1.0, moss_h=0.45, moss_top=0.5, moss_color=GRAVE3_MOSS,
                       groove=1.0, groove_d=0.03, groove_color=(0.22, 0.2, 0.2),
-                      mottle=0.4, mottle_color=(0.1, 0.1, 0.16), mottle_scale=3.0)
+                      mottle=0.5, mottle_color=(0.08, 0.07, 0.085), mottle_scale=2.2)
 # 덧칠 얼룩 (paint_grave3 가 weather3 앞에 얹는다): 짙은 얼룩 / 밝은 물때 얼룩, 무늬 크기, 무늬를 옮긴 둘째 빗물 세기
-GRAVE3_MOTTLE = dict(dark=0.3, dark_color=(0.085, 0.085, 0.13), dark_scale=6.0, light=0.4, light_color=(0.3, 0.3, 0.42),
-                     light_scale=2.6, back_rain=0.6)
+GRAVE3_MOTTLE = dict(dark=0.4, dark_color=(0.065, 0.058, 0.07), dark_scale=4.5, light=0.1, light_color=(0.28, 0.24, 0.3),
+                     light_scale=2.6, back_rain=0.8)
+
+# (k7a A2) 뒷면만 더 낡게 (face_mottle): 0 이면 끔
+#   (판 묘비는 앞면이 -Y, 뒷면이 +Y. 사방이 보이는 오벨리스크·석관·제단은 back=dict(amount=0) 으로 끈다)
+GRAVE3_BACK = dict(amount=0.9, face=(0, 1, 0), color=(0.045, 0.04, 0.05), scale=3.0, band=(0.4, 0.62))
 
 def moss_inverse(final, contrast, gain, pivot):
     """(k7a) paint3 의 대비·gain 을 거친 뒤 final(선형)이 되는 paint3 이끼 색 (final = c^(1+contrast) × gain × pivot^-contrast)"""
     f = gain * pivot ** (-contrast)
     return tuple((max(c, 1e-5) / f) ** (1.0 / (1.0 + contrast)) for c in final)
 
-def paint_grave3(name, h, k=1.0, pal=None, weather=None, mottle=None, moss_final=None, gain_k=1.0, **kw):
+def face_mottle(mat, face=(0, 1, 0), amount=0.5, color=(0.05, 0.045, 0.055), scale=3.0, k=1.0, lo=0.3, hi=0.7, band=(0.44, 0.62)):
+    """(k7a A2) 한 방향 면(법선·face 가 lo→hi)에만 얹는 짙은 얼룩 (MIX, 최종 albedo 선형 색). 뒷면처럼 글자·빗물이 적어
+    새로 다듬은 판처럼 깨끗하게 남는 면을 낡게 한다 (앞면 밝기는 그대로). band: 잡음 → 덮임 범위 (넓을수록 흐린 경계)"""
+    nt = mat.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    col = bsdf.inputs['Base Color'].links[0].from_socket
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    mp = nt.nodes.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / k, 1 / k, 1 / k)
+    nt.links.new(tc.outputs['Object'], mp.inputs['Vector'])
+    geo = nt.nodes.new('ShaderNodeNewGeometry')
+    dt = nt.nodes.new('ShaderNodeVectorMath'); dt.operation = 'DOT_PRODUCT'
+    nt.links.new(geo.outputs['Normal'], dt.inputs[0]); dt.inputs[1].default_value = Vector(face).normalized()
+    fm = _maprange(nt, dt.outputs['Value'], lo, hi)
+    nm_ = _maprange(nt, _noise(nt, mp.outputs['Vector'], scale, 4, 0.6), band[0], band[1])
+    col = _mix(nt, 'MIX', _mul(nt, _mul(nt, fm, nm_), amount), col, W(color))
+    nt.links.new(col, bsdf.inputs['Base Color'])
+    return mat
+
+def paint_grave3(name, h, k=1.0, pal=None, weather=None, mottle=None, moss_final=None, gain_k=1.0, back=None, **kw):
     """(k7a) 묘비·석물 칠: GRAVE3_PAINT 로 paint3 → GRAVE3_MOTTLE 얼룩 둘 → GRAVE3_WEATHER 로 weather3 → 무늬를 옮긴 빗물 한 번 더.
     h: 물체 높이(m), k: 무늬 크기 배율, pal: 색 묶음 (기본 GRAVE3_PAL), weather: weather3 값 바꾸기 (rain_h 는 h 에 곱하는 비율),
     mottle: GRAVE3_MOTTLE 값 바꾸기 (넓은 면이 고른 한 톤이면 새로 다듬은 돌로 읽힌다. back_rain: 첫 빗물의 '흐르는 윗변' 잡음이
     판 앞뒤에서 거의 같아 한쪽 면이 비는 것을 막는다), moss_final: paint3 이끼의 최종 색 (선형, 기본 GRAVE3_MOSS),
     gain_k: GRAVE3_PAINT gain 배율 (이전 판이 옅은 돌·어두운 돌이던 소품을 이전 밝기에 맞춘다)
+    back: (k7a A2) face_mottle 값 (dict, GRAVE3_BACK 에 덮어씀) — 뒷면 같은 한 방향 면만 더 낡게. amount 0 이면 끔
     원본은 carve(…, store='hgt') + drip_attr 를 거친 것이어야 한다 (hcav·dtop)"""
     a = dict(GRAVE3_PAINT)
     a['gain'] = a['gain'] * gain_k
@@ -2791,6 +2827,11 @@ def paint_grave3(name, h, k=1.0, pal=None, weather=None, mottle=None, moss_final
     if weather:
         w.update(weather)
     w['rain_h'] = w.get('rain_h', 0.65) * h
+    bk = dict(GRAVE3_BACK)
+    if back:
+        bk.update(back)
+    if bk.get('amount', 0) > 0:          # 뒷면 얼룩은 이끼·흙물 앞에 (이끼를 덮지 않게)
+        face_mottle(m, k=k, **bk)
     weather3(m, h, k=k, **w)
     if mt['back_rain'] > 0:
         weather3(m, h, k=k * 0.77, rain=mt['back_rain'], rain_h=w['rain_h'] * 0.8, rain_color=w['rain_color'], rain_cover=0.55,
@@ -2824,3 +2865,296 @@ def grave_uv_weight(z_plinth=0.15, front=(0, -1, 0)):
             return 0.7
         return 0.65 if d < -0.7 else 0.8
     return weight
+
+# ═════════════════════════ k8: 바위·고목 3회차 (새 함수만, 기존 함수의 기본 동작은 그대로) ═════════════════════════
+# k6r 지적: 바위 노멀의 보로노이 정 자국(pocks) 벌집 칸, 고정 방향 veins 줄무늬(칠만 된 금), 고목 껍질이 3 m 에서 이전보다 흐림,
+#   고목 뿌리 '얼굴'(뒤집힌 노멀 덩어리 = 굽기 광선이 원본 속에서 출발해 뒷면을 맞음).
+# 고친 방법: 면(법선)마다 방향이 다른 결 잔 깨짐·드문 금(rock_fine), 가지 방향에 맞춘 껍질 둘째 옥타브(bark_fine + store_guide_dir),
+#   굽기 직후 뒷면 맞은 덩어리를 찾아 메움(repair_backfaces, finish(backface_fix=)).
+
+def store_guide_dir(o, guide, name='gdir'):
+    """(k8) 원본 정점마다 뼈대(guide 의 'dir' 속성)에서 가장 가까운 점의 가지 방향을 정점 벡터 속성 name 으로 남긴다.
+    칠(bark_fine)이 껍질 잔결(가로 잔금·작은 판)을 가지 방향에 맞춰 그리는 데 쓴다 (surface(guide=) 와 같은 SampleNearest)"""
+    ng = bpy.data.node_groups.new("gdir", 'GeometryNodeTree')
+    ng.interface.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
+    ng.interface.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    N = ng.nodes
+    gin = N.new('NodeGroupInput'); gout = N.new('NodeGroupOutput')
+    pos = N.new('GeometryNodeInputPosition')
+    oi = N.new('GeometryNodeObjectInfo'); oi.inputs['Object'].default_value = guide; oi.transform_space = 'RELATIVE'
+    near = N.new('GeometryNodeSampleNearest'); near.domain = 'POINT'
+    _ng_link(ng, oi.outputs['Geometry'], near.inputs['Geometry'])
+    _ng_link(ng, pos.outputs[0], near.inputs['Sample Position'])
+    na = N.new('GeometryNodeInputNamedAttribute'); na.data_type = 'FLOAT_VECTOR'; na.inputs['Name'].default_value = 'dir'
+    si = N.new('GeometryNodeSampleIndex'); si.data_type = 'FLOAT_VECTOR'; si.domain = 'POINT'
+    _ng_link(ng, oi.outputs['Geometry'], si.inputs['Geometry'])
+    _ng_link(ng, na.outputs['Attribute'], si.inputs['Value'])
+    _ng_link(ng, near.outputs['Index'], si.inputs['Index'])
+    sna = N.new('GeometryNodeStoreNamedAttribute'); sna.data_type = 'FLOAT_VECTOR'; sna.domain = 'POINT'
+    sna.inputs['Name'].default_value = name
+    _ng_link(ng, gin.outputs[0], sna.inputs['Geometry'])
+    vin = [i for i in sna.inputs if i.name == 'Value' and i.enabled]
+    _ng_link(ng, si.outputs['Value'], vin[0] if vin else sna.inputs['Value'])
+    _ng_link(ng, sna.outputs['Geometry'], gout.inputs[0])
+    mod = o.modifiers.new('gdir', 'NODES'); mod.node_group = ng
+    apply_all(o)
+    bpy.data.node_groups.remove(ng)
+    return o
+
+def _chain_bump(nt, height, dist=1.0, strength=1.0):
+    """재질의 Principled Normal 입력에 Bump 하나를 더 잇는다 (앞선 노멀이 있으면 그 위에)"""
+    bsdf = nt.nodes["Principled BSDF"]
+    b = nt.nodes.new('ShaderNodeBump')
+    b.inputs['Strength'].default_value = strength
+    b.inputs['Distance'].default_value = dist
+    nt.links.new(height, b.inputs['Height'])
+    if bsdf.inputs['Normal'].links:
+        nt.links.new(bsdf.inputs['Normal'].links[0].from_socket, b.inputs['Normal'])
+    nt.links.new(b.outputs['Normal'], bsdf.inputs['Normal'])
+    return b
+
+def _stretch_along(nt, P, D, e):
+    """P 를 방향 D 성분만 1/e 배로 줄인 좌표 (e > 1: 무늬가 D 방향으로 e 배 길쭉해진다, e < 1: D 방향으로 촘촘해진다)"""
+    along = _vmath(nt, 'DOT_PRODUCT', P, D)
+    sc_ = nt.nodes.new('ShaderNodeVectorMath'); sc_.operation = 'SCALE'
+    nt.links.new(D, sc_.inputs[0]); nt.links.new(_mul(nt, along, 1.0 - 1.0 / e), sc_.inputs['Scale'])
+    return _vmath(nt, 'SUBTRACT', P, sc_.outputs[0])
+
+def _vout(sock):
+    return sock.outputs[0] if hasattr(sock, 'outputs') else sock
+
+def bark_fine(mat, k=1.0, attr='gdir', plates=1.0, plate_scale=26.0, plate_e=2.4, plate_w=0.1, plate_d=0.004,
+              cross=1.0, cross_scale=9.0, cross_e=0.3, cross_w=0.035, cross_d=0.005, cross_cover=0.55,
+              dark=0.6, dark_color=(0.42, 0.4, 0.45), cover_scale=1.6, bright=0.0, bright_color=(1.25, 1.22, 1.28),
+              plate_break=0.4, plate_floor=0.0, streak=0.0, streak_scale=22.0, streak_e=8.0, ridge=0.0, ridge_attr='hgt',
+              ridge_lo=-0.012, ridge_hi=0.002, on_ridge=0.0, on_lo=-0.010, on_hi=-0.002):
+    """(k8) 껍질 둘째 옥타브: paint3 로 만든 나무 재질에 2~5 cm 작은 판(가지 방향으로 조금 긴 칸의 가는 골)과
+    가로 잔금(가지에 거의 수직으로 굽이치는 짧은 금, cross_cover 비율만)을 노멀(Bump)과 색(골을 곱하기로 어둡게)에 더한다.
+    가지 방향은 원본 정점 속성 attr (store_guide_dir). k6r: 'k6 는 굵은 세로 띠만 있고 부드럽다 — 3 m 에서 이전 판이 더 또렷'.
+    plate_scale: 작은 판 칸 주파수(1/m, 26 = 폭 4 cm 안팎), plate_e: 가지 방향으로 길쭉한 비율, plate_w: 골 폭(칸 크기 비율), plate_d: 골 깊이(m)
+    cross_scale·cross_e: 가로 잔금 잡음 주파수와 가지 방향 비율 (e < 1 → 가지 방향으로 촘촘 = 금이 가지에 수직),
+    cross_w: 금 폭(잡음 단위), cross_d: 깊이(m) / dark: 골·금을 어둡게 하는 세기 (dark_color 를 곱함)
+    bright: 작은 판 가운데(골에서 먼 곳)를 조금 밝게 (판 윗면이 빛을 받는 손칠 느낌, 0 이면 끔)
+    plate_break: 작은 판 골을 통째로 끊는 비율 (닫힌 칸 그물 = 벌집이 되지 않게, 금이 갈라지다 만 것처럼),
+    plate_floor: 작은 판이 가장 흐린 곳의 세기 (0 = 판 없는 곳이 생긴다)
+    streak: 가지 방향으로 streak_e 배 길쭉한 밝고 어두운 붓결 (색만, OVERLAY) — 이전 판 껍질 알베도의 결 따라 긴 밝은·어두운 줄
+    ridge: 조각 층 깊이 속성 ridge_attr 가 높은 곳(껍질판 위)을 밝게, 낮은 곳(골)을 어둡게 (ridge_lo~ridge_hi m) — 판 구조가 색에도 읽히게
+    on_ridge (k8 3회차): 잔결 범프(노멀)를 큰 껍질 골 속(ridge_attr 가 on_lo m 아래)에서 1 - on_ridge 배로 줄인다 (on_lo~on_hi 사이는 이어서).
+      큰 골 벽(55도 안팎)에 잔결 범프가 겹치면 굽은 법선이 70도를 넘어 steep·뒷면 덩어리가 된다 (b1 고목 steep 3.74%, BACKFIX 3%).
+      색(골 어둡게)은 그대로 둔다. 0 이면 끔"""
+    nt = mat.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    col = bsdf.inputs['Base Color'].links[0].from_socket
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    mp = nt.nodes.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / k, 1 / k, 1 / k)
+    nt.links.new(tc.outputs['Object'], mp.inputs['Vector']); Pk = mp.outputs['Vector']
+    at = nt.nodes.new('ShaderNodeAttribute'); at.attribute_type = 'GEOMETRY'; at.attribute_name = attr
+    D = _vout(_vmath(nt, 'NORMALIZE', at.outputs['Vector']))
+    hgt = None
+    dm = None
+    if plates > 0:
+        Q = _vout(_stretch_along(nt, Pk, D, plate_e))
+        wn = nt.nodes.new('ShaderNodeTexNoise'); wn.inputs['Scale'].default_value = plate_scale * 0.5; wn.inputs['Detail'].default_value = 2.0
+        nt.links.new(Q, wn.inputs['Vector'])
+        Qw = _vmath(nt, 'ADD', Q, _vscale(nt, _vmath(nt, 'SUBTRACT', wn.outputs['Color'], (0.5, 0.5, 0.5)), 0.35 / plate_scale))
+        ve = nt.nodes.new('ShaderNodeTexVoronoi'); ve.feature = 'DISTANCE_TO_EDGE'; ve.inputs['Scale'].default_value = plate_scale
+        ve.inputs['Randomness'].default_value = 1.0
+        nt.links.new(Qw, ve.inputs['Vector'])
+        g = _maprange(nt, ve.outputs['Distance'], plate_w, 0.0)                 # 1 = 골 가운데
+        pc = _maprange(nt, _noise(nt, Pk, cover_scale, 2, 0.5), 0.38, 0.52, plate_floor, 1.0)   # 판이 또렷한 곳·흐린 곳
+        if plate_break > 0:
+            bth = 0.5 - (0.5 - plate_break) * 0.3
+            pb = _maprange(nt, _noise(nt, Qw, plate_scale * 0.8, 2, 0.5), bth - 0.04, bth + 0.04)
+            g = _mul(nt, g, pb)
+        g = _mul(nt, _mul(nt, g, pc), plates)
+        hgt = _mul(nt, g, -plate_d)
+        dm = g
+        if bright > 0:
+            ctr = _maprange(nt, ve.outputs['Distance'], plate_w * 1.5, 0.35)
+            col = _mix(nt, 'MULTIPLY', _mul(nt, _mul(nt, ctr, pc), bright * 0.25), col, W(bright_color))
+    if cross > 0:
+        Qc = _vout(_stretch_along(nt, Pk, D, cross_e))
+        n2 = _noise(nt, Qc, cross_scale, 3, 0.55)
+        line = _maprange(nt, _vout(_mul(nt, _mul(nt, n2, 0.5, 'SUBTRACT'), 0.0, 'ABSOLUTE')), cross_w, 0.0)
+        wv = _maprange(nt, _noise(nt, Pk, cross_scale * 1.7, 2, 0.5), 0.35, 0.65, 0.5, 1.2)    # 굵기가 변한다
+        line = _mul(nt, line, wv)
+        cth = 0.5 - (cross_cover - 0.5) * 0.3
+        cc = _maprange(nt, _noise(nt, Pk, cover_scale * 2.2, 2, 0.5), cth - 0.03, cth + 0.03)
+        ln = _mul(nt, _mul(nt, line, cc), cross)
+        h2 = _mul(nt, ln, -cross_d)
+        hgt = h2 if hgt is None else _mul(nt, hgt, h2, 'ADD')
+        dm = ln if dm is None else _mul(nt, dm, ln, 'MAXIMUM')
+    if dm is not None and dark > 0:
+        col = _mix(nt, 'MULTIPLY', _mul(nt, dm, dark), col, W(dark_color))
+    if streak > 0:
+        Qs = _vout(_stretch_along(nt, Pk, D, streak_e))
+        sn = _noise(nt, Qs, streak_scale, 4, 0.6)
+        # 가는 줄만 밝고·어둡게 (가운데 넓은 곳은 그대로): 이전 판의 결 따라 긴 밝은 줄
+        col = _mix(nt, 'OVERLAY', min(1.0, streak), col, _ramp_n(nt, sn, [(0.38, (0.22, 0.22, 0.22)), (0.46, (0.5, 0.5, 0.5)),
+                                                                          (0.54, (0.5, 0.5, 0.5)), (0.62, (0.82, 0.82, 0.8))]))
+    if ridge > 0:
+        atR = nt.nodes.new('ShaderNodeAttribute'); atR.attribute_type = 'GEOMETRY'; atR.attribute_name = ridge_attr
+        rt = _maprange(nt, atR.outputs['Fac'], ridge_lo, ridge_hi, 1.0 - 0.35 * ridge, 1.0 + 0.3 * ridge)
+        col = _vscale(nt, col, rt)
+    nt.links.new(col, bsdf.inputs['Base Color'])
+    if hgt is not None and on_ridge > 0:
+        atO = nt.nodes.new('ShaderNodeAttribute'); atO.attribute_type = 'GEOMETRY'; atO.attribute_name = ridge_attr
+        hgt = _mul(nt, hgt, _maprange(nt, atO.outputs['Fac'], on_lo, on_hi, 1.0 - on_ridge, 1.0))
+    if hgt is not None:
+        _chain_bump(nt, hgt, 1.0, 1.0)
+    return mat
+
+def rock_fine(mat, k=1.0, relief=1.0, rel_scale=7.0, rel_e=3.5, rel_steps=4, rel_d=0.004, rel_cover=0.7,
+              grain2=0.5, grain2_scale=60.0, grain2_d=0.0012,
+              cracks=1.0, crack_scale=1.1, crack_e=5.0, crack_w=0.012, crack_d=0.007, crack_cover=0.35,
+              crack_color=(0.3, 0.29, 0.33), crack_dark=0.85, facet_scale=2.5, tone=0.12, rel_dark=0.0,
+              rel_dark_color=(0.55, 0.53, 0.58)):
+    """(k8) 자연 깨진 바위 면의 잔 형태 — 정 자국(pocks, 보로노이 칸 = 벌집) 대신 쓴다. paint3 재질 위에 더한다.
+    면(법선)마다 방향 t 가 다르다 (법선의 잡음 → 평평한 깨진 면 하나는 한 방향, 이웃 면은 다른 방향):
+    relief: t 방향으로 rel_e 배 길쭉한 잡음의 등고선을 rel_steps 단 계단으로 → 결 따라 길게 떨어져 나간 얕은 턱·층 결 (칸 무늬가 없다)
+      rel_scale: 잡음 주파수(k 로 나눈 좌표), rel_d: 턱 깊이(m), rel_cover: 결이 또렷한 비율
+    grain2: 아주 잔 알갱이 (노멀만)
+    cracks: 면마다 또 다른 방향 t2 로 crack_e 배 길쭉한 잡음의 등고선 한 줄 → 드문 금 (crack_cover 비율만, 굵기가 변함).
+      노멀에 홈(crack_d)을 파고 색도 같은 자리를 crack_color 로 곱해 어둡게 (칠만 된 줄무늬가 아님)
+    tone: 턱 위·아래 색을 조금 다르게 (0 이면 끔)
+    rel_dark (k8 3회차): 턱의 낮은 쪽 끝(계단 벽)을 rel_dark_color 를 곱해 어둡게 — 결 턱이 노멀만이 아니라 그늘면·먼 거리에서도
+      색으로 읽히게 하고, 알베도 평균을 gain 이 아니라 때 자리로 낮춘다 (0 이면 끔)"""
+    nt = mat.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    col = bsdf.inputs['Base Color'].links[0].from_socket
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    geo = nt.nodes.new('ShaderNodeNewGeometry')
+    mp = nt.nodes.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / k, 1 / k, 1 / k)
+    nt.links.new(tc.outputs['Object'], mp.inputs['Vector']); Pk = mp.outputs['Vector']
+    Nn = geo.outputs['Normal']
+
+    def facet_dir(off):
+        nn = nt.nodes.new('ShaderNodeTexNoise'); nn.inputs['Scale'].default_value = facet_scale; nn.inputs['Detail'].default_value = 0.0
+        nt.links.new(_vout(_vmath(nt, 'ADD', Nn, off)), nn.inputs['Vector'])
+        c = _vout(_vmath(nt, 'SUBTRACT', nn.outputs['Color'], (0.5, 0.5, 0.5)))
+        d = _vmath(nt, 'DOT_PRODUCT', c, Nn)
+        sc_ = nt.nodes.new('ShaderNodeVectorMath'); sc_.operation = 'SCALE'
+        nt.links.new(Nn, sc_.inputs[0]); nt.links.new(d, sc_.inputs['Scale'])
+        return _vout(_vmath(nt, 'NORMALIZE', _vout(_vmath(nt, 'SUBTRACT', c, sc_.outputs[0]))))
+
+    hgt = None
+    if relief > 0:
+        t1 = facet_dir((1.7, 4.1, 2.3))
+        Q = _vout(_stretch_along(nt, Pk, t1, rel_e))
+        n1 = _maprange(nt, _noise(nt, Q, rel_scale, 3, 0.55), 0.3, 0.7)     # 잡음 값이 몰린 0.3~0.7 을 0~1 로 (계단이 고르게 생기게)
+        st = float(rel_steps)
+        q = _mul(nt, _mul(nt, _mul(nt, n1, st), 0.0, 'FLOOR'), st, 'DIVIDE')
+        fr = _mul(nt, _mul(nt, n1, st), 0.0, 'FRACT')
+        soft = _maprange(nt, fr, 0.0, 0.3, -0.3 / st, 0.0)
+        shp = _mul(nt, q, soft, 'ADD')
+        rth = 0.5 - (rel_cover - 0.5) * 0.3
+        rc = _maprange(nt, _noise(nt, Pk, 1.1, 2, 0.5), rth - 0.05, rth + 0.05, 0.25, 1.0)
+        hgt = _mul(nt, _mul(nt, _mul(nt, shp, rc), relief), rel_d)
+        if tone > 0:
+            col = _mix(nt, 'OVERLAY', _mul(nt, rc, tone), col,
+                       _ramp_n(nt, shp, [(0.0, (0.42, 0.42, 0.44)), (1.0, (0.58, 0.58, 0.57))]))
+        if rel_dark > 0:
+            riser = _maprange(nt, fr, 0.0, 0.3, 1.0, 0.0)
+            col = _mix(nt, 'MULTIPLY', _mul(nt, _mul(nt, riser, rc), min(1.0, rel_dark) * relief), col, W(rel_dark_color))
+    if grain2 > 0:
+        g2 = _mul(nt, _mul(nt, _noise(nt, Pk, grain2_scale, 3, 0.6), 0.5, 'SUBTRACT'), grain2 * grain2_d * 2.0)
+        hgt = g2 if hgt is None else _mul(nt, hgt, g2, 'ADD')
+    if cracks > 0:
+        t2 = facet_dir((-3.3, 0.7, 5.9))
+        Q2 = _vout(_stretch_along(nt, Pk, t2, crack_e))
+        n2 = _noise(nt, Q2, crack_scale, 3, 0.5)
+        dist = _mul(nt, _mul(nt, n2, 0.5, 'SUBTRACT'), 0.0, 'ABSOLUTE')
+        wv = _maprange(nt, _noise(nt, Pk, 2.3, 2, 0.5), 0.3, 0.7, 0.3, 1.4)            # 굵기가 길게 변한다
+        wl = _mul(nt, wv, crack_w)
+        line = _maprange(nt, _mul(nt, dist, wl, 'DIVIDE'), 1.0, 0.0)
+        cth = 0.5 - (crack_cover - 0.5) * 0.3
+        cc = _maprange(nt, _noise(nt, Pk, 0.9, 2, 0.5), cth - 0.03, cth + 0.03)
+        ln = _mul(nt, _mul(nt, line, cc), cracks)
+        hgt = _mul(nt, ln, -crack_d) if hgt is None else _mul(nt, hgt, _mul(nt, ln, crack_d), 'SUBTRACT')
+        halo = _maprange(nt, _mul(nt, dist, _mul(nt, wl, 2.2), 'DIVIDE'), 1.0, 0.0)
+        cm = _mul(nt, _mul(nt, _mul(nt, halo, cc), cracks), crack_dark)
+        col = _mix(nt, 'MULTIPLY', cm, col, W(crack_color))
+    nt.links.new(col, bsdf.inputs['Base Color'])
+    if hgt is not None:
+        _chain_bump(nt, hgt, 1.0, 1.0)
+    return mat
+
+def repair_backfaces(img_a, img_n, z_seed=0.0, z_grow=0.4, grow=8, max_px=4000):
+    """(k8) 굽기 직후(clamp_normals 전, 자홍 빈 곳이 남은 상태) 노멀 z 가 z_seed 아래인 화소 = 광선이 원본 속에서 출발해
+    뒷면을 맞은 곳(우리가 원본 안쪽에 있던 곳). 그 둘레 z < z_grow 인 이어진 화소까지 grow 화소 넓혀 albedo·노멀 두 그림 모두
+    둘레 값으로 메운다 (뒷면은 칠의 AO 가 완전히 가려 검은 단색 + 뒤집힌 법선 = 렌더에서 검은 점, k6r 고목 뿌리 '얼굴').
+    max_px 보다 큰 덩어리는 건드리지 않는다 (넓은 실패는 우리·형태를 고쳐야 한다). 돌려주는 값: (덩어리 수, 화소 수)"""
+    import numpy as np
+    w, h = img_n.size
+    b = np.empty(w * h * 4, np.float32); img_n.pixels.foreach_get(b); b = b.reshape(h, w, 4)
+    sent = (b[..., 0] > 0.995) & (b[..., 1] < 0.005) & (b[..., 2] > 0.995)
+    z = b[..., 2] * 2.0 - 1.0
+    seed = (z < z_seed) & ~sent
+    if not seed.any():
+        return 0, 0
+    cand = (z < z_grow) & ~sent
+    reg = seed.copy()
+
+    def dil(m):
+        o = m.copy()
+        o[1:] |= m[:-1]; o[:-1] |= m[1:]; o[:, 1:] |= m[:, :-1]; o[:, :-1] |= m[:, 1:]
+        return o
+    for _ in range(grow):
+        nr = dil(reg) & cand
+        if (nr == reg).all():
+            break
+        reg = nr
+    reg = dil(reg) & ~sent
+    # 연결 성분 크기로 거른다
+    lab = np.zeros(reg.shape, np.int32)
+    keep = np.zeros(reg.shape, bool)
+    ys, xs = np.nonzero(reg)
+    cur = nb = 0
+    for y0, x0 in zip(ys, xs):
+        if lab[y0, x0]:
+            continue
+        cur += 1
+        st = [(y0, x0)]; lab[y0, x0] = cur; comp = []
+        while st:
+            y, x = st.pop(); comp.append((y, x))
+            for yy, xx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= yy < h and 0 <= xx < w and reg[yy, xx] and not lab[yy, xx]:
+                    lab[yy, xx] = cur; st.append((yy, xx))
+        if len(comp) <= max_px:
+            nb += 1
+            cy, cx = zip(*comp)
+            keep[list(cy), list(cx)] = True
+    if not keep.any():
+        return 0, 0
+    for img, is_n in ((img_a, False), (img_n, True)):
+        a = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(a); a = a.reshape(h, w, 4)
+        rgb = a[..., :3]
+        valid = ~(keep | sent)
+        grown, gv = _grow_fill(rgb, valid, 32)
+        sel = keep & gv
+        if is_n:
+            n = grown[sel] * 2.0 - 1.0
+            n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
+            grown[sel] = n * 0.5 + 0.5
+        rgb[sel] = grown[sel]
+        a[..., :3] = rgb
+        img.pixels.foreach_set(a.ravel())
+    return nb, int(keep.sum())
+
+def tone_final(mat, sat=1.0, gain=1.0):
+    """(k8) 재질 마지막 색에 채도 배율(sat < 1 = 회색 쪽으로, 명도는 그대로)과 밝기 배율(gain)을 건다.
+    덧칠(weather3·bark_fine·rock_fine) 뒤의 최종 알베도를 이전 판 채도 +10% 안으로 맞추는 마지막 손잡이 (paint3 의 contrast·gain 을
+    다시 걸면 이끼·때 명도가 같이 움직인다)"""
+    nt = mat.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    col = bsdf.inputs['Base Color'].links[0].from_socket
+    if sat != 1.0:
+        bw = nt.nodes.new('ShaderNodeRGBToBW'); nt.links.new(col, bw.inputs['Color'])
+        g3 = nt.nodes.new('ShaderNodeCombineXYZ')
+        for i in range(3):
+            nt.links.new(bw.outputs['Val'], g3.inputs[i])
+        col = _mix(nt, 'MIX', min(1.0, max(0.0, 1.0 - sat)), col, g3.outputs['Vector'])
+    if gain != 1.0:
+        col = _vscale(nt, col, gain)
+    nt.links.new(col, bsdf.inputs['Base Color'])
+    return mat

@@ -5,6 +5,8 @@
 #       scene_<틀> (예: scene_barrow — <월드>/_scenes.json 에서 그 틀의 첫 장면을 앞 24 m 눈높이에서),
 #       eye_<x>_<z>_<방향> (v3 채움: 좌표 눈높이 보기. 땅 + 1.7 m, 세로 시야 60°, 방향 = Unity Y 회전 도(0 북쪽, 90 동쪽), 수평에서 3° 아래를 본다.
 #       예: eye_1395_1440_265). 생략하면 장소·눈높이 보기 전부
+#       gcam_<x>_<z>_<방향> (w7: 게임 카메라 — 발밑 + 1.45 m 를 5 m 뒤·12° 위에서), look_<x>_<y>_<z>_<tx>_<ty>_<tz>[_<시야>] (w7: 절대 좌표)
+# 풀·잡동사니 수는 Unity 처럼 detailObjectDensity 0.75 를 곱한다 (w7. 예전 렌더와 맞출 때 RENDER_DETAIL_DENSITY=1)
 # 눈높이 보기(fields … quiet, scene_*, eye_*)는 카메라 둘레 260 m 를 1 m 격자 지형으로 그린다 (Unity 높이맵과 같은 해상도. 작은 둔덕·턱·도랑이 보이게)
 import sys, os, json, math, random
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -216,9 +218,14 @@ def cliff_mat(cs):
     N, L = nt.nodes, nt.links
     bsdf = N["Principled BSDF"]
     lay = next(l for l in W["layers"] if l["name"] == "rock")
+    # w7: 덮개 전용 바위 텍스처(ground_cliff_*)가 있으면 그것을 (Unity CliffMaterial 과 같은 규칙), 없으면 지형 rock 층
+    alb, nrm = lay["albedo"], lay["normal"]
+    if os.path.exists(os.path.join(WORLD, "Terrain", "ground_cliff_albedo.jpg")) and not os.environ.get("CLIFF_ROCK_TEX"):
+        alb, nrm = "ground_cliff_albedo.jpg", "ground_cliff_normal.png"
+    print("산 벽 덮개 텍스처", alb)
     uvn = N.new('ShaderNodeUVMap'); uvn.uv_map = "UVMap"
-    ta = N.new('ShaderNodeTexImage'); ta.image = bpy.data.images.load(os.path.join(WORLD, "Terrain", lay["albedo"]))
-    tn = N.new('ShaderNodeTexImage'); tn.image = bpy.data.images.load(os.path.join(WORLD, "Terrain", lay["normal"]))
+    ta = N.new('ShaderNodeTexImage'); ta.image = bpy.data.images.load(os.path.join(WORLD, "Terrain", alb))
+    tn = N.new('ShaderNodeTexImage'); tn.image = bpy.data.images.load(os.path.join(WORLD, "Terrain", nrm))
     tn.image.colorspace_settings.name = 'Non-Color'
     for t in (ta, tn):
         L.new(uvn.outputs['UV'], t.inputs['Vector'])
@@ -410,6 +417,11 @@ def props(cam_u, radius=None):
     print("소품 종류", len(groups), "광원", len(lights))
 
 
+# w7: Unity 는 칸 값 × maxPerCell 에 Terrain.detailObjectDensity (NecroWorldBuilder.DetailDensity 0.75) 를 한 번 더 곱한다.
+# 예전 렌더는 이것을 빼 풀·잡동사니를 1.33 배 많이 그렸다 (검토 wr3). 예전 렌더와 맞춰 볼 때만 RENDER_DETAIL_DENSITY=1
+DETAIL_DENSITY = float(os.environ.get("RENDER_DETAIL_DENSITY", "0.75"))
+
+
 def grass_np(cam_u, fwd_u, radius=70.0, seed=3):
     rng = np.random.default_rng(seed)
     dets = W["details"]
@@ -434,7 +446,7 @@ def grass_np(cam_u, fwd_u, radius=70.0, seed=3):
     total = 0
     for k, d in enumerate(dets):
         v = imgs[k // 4][z0:z1, x0:x1, k % 4]
-        expect = v * d["maxPerCell"] * ok
+        expect = v * d["maxPerCell"] * DETAIL_DENSITY * ok
         cnt = np.floor(expect + rng.random(expect.shape)).astype(np.int32)
         n = int(cnt.sum())
         if n == 0:
@@ -588,7 +600,42 @@ def fog(start, depth, amount):
     sc.node_tree.nodes["FogAmount"].inputs['To Max'].default_value = amount
 
 
+def gcam_view(name):
+    """w7: gcam_<x>_<z>_<방향> — 게임 카메라 (OrbitCamera 기본값: 발밑 + 1.45 m 를 5 m 뒤·12° 위에서 본다. 검토 wr3 의 보기와 같다)"""
+    _, x, z, yw = name.split("_")
+    x, z, yw = float(x), float(z), math.radians(float(yw))
+    fx, fz = math.sin(yw), math.cos(yw)
+    piv = (x, hsample(x, z) + 1.45, z)
+    dh, dv = 5 * math.cos(math.radians(12)), 5 * math.sin(math.radians(12))
+    cx, cz = x - fx * dh, z - fz * dh
+    pos = (cx, max(piv[1] + dv, hsample(cx, cz) + 0.4), cz)
+    fog(30, 520, 0.85)
+    terrain_for(pos)
+    cliffs(pos)
+    camera(pos, piv, 60, (1280, 720))
+    props(pos, 900)
+    grass_np(pos, (fx, 0, fz), 70)
+
+
+def look_view(name):
+    """w7: look_<x>_<y>_<z>_<tx>_<ty>_<tz>[_<시야>] — 좌표 그대로 (y 는 땅 위가 아니라 절대 높이). 산 벽 가까이 보기용"""
+    v = [float(s) for s in name.split("_")[1:]]
+    pos, tgt = tuple(v[0:3]), tuple(v[3:6])
+    fov = v[6] if len(v) > 6 else 45.0
+    fog(30, 520, 0.85)
+    terrain_for(pos)
+    cliffs(pos)
+    camera(pos, tgt, fov, (1280, 720))
+    props(pos, 600)
+    fwd = (tgt[0] - pos[0], 0, tgt[2] - pos[2])
+    grass_np(pos, fwd, 60)
+
+
 def build_view(name):
+    if name.startswith("gcam_"):
+        return gcam_view(name)
+    if name.startswith("look_"):
+        return look_view(name)
     if name.startswith("eye_"):
         cpos, cl, grass_r, prop_r = eye_view(name)
     else:

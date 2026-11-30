@@ -30,6 +30,7 @@ Assets/_Necro/Art/World/Ch1/
     cliffs.bin                산 벽 덮개 메쉬 조각 (w6a, gzip. 아래 '산 벽 덮개'). 없으면 도구가 건너뛴다 (예전 데이터)
   Terrain/                    지형 층 텍스처 (Unity가 가져온다)
     ground_<이름>_albedo.jpg, ground_<이름>_normal.png
+    ground_cliff_albedo.jpg, ground_cliff_normal.png   산 벽 덮개 전용 바위 (w7, 지형 층이 아니다. world.json layers 에 없다). 없으면 덮개는 rock 층 텍스처
   map.png                     게임 안 지도 그림 (1024 × 1024, 위 = 북쪽)
 ```
 
@@ -167,6 +168,10 @@ u32 nChunk
 - Unity 도구가 만드는 것: `Generated/CliffSkin.asset` (조각·LOD 메쉬 하위 에셋), `Generated/CliffStrata.asset` (띠 텍스처 stripW × stripN, 선형),
   `Materials/World/CliffSkin.mat`, 장면의 `Cliffs/Cliff_<k>/LOD<i>` (정적: 가림 컬링, LODGroup, LOD 0·1 만 그림자 드리움).
 
+- 치마 (w7): 읽는 쪽(cliffskin.read, NecroWorldBuilder.CliffMesh)은 조각·LOD 메쉬마다 테두리 칸 변(i = 0, i = ni − 1 열의 세로 변, j = 0, j = nj − 1 행의 가로 변)에
+  두 정점을 그 열의 바깥 법선 방향으로 2 m 옮긴 정점 둘과 삼각형 둘을 덧붙인다 (법선은 원래 정점 그대로, UV 는 바깥으로 2 m — 세로 변 u ± 2, 가로 변 v ± 2 —, 바깥 = 이웃 조각 쪽을 보게 감는다).
+  LOD 가 다른 이웃 조각 사이 틈을 막는다. 삼각형 수 = 칸 × 2 + 테두리 변 × 2
+
 ## Unity 도구가 지키는 것
 
 - 지형 2 × 2 타일, 타일마다 TerrainData 에셋, 이웃 연결, `drawInstanced`
@@ -177,6 +182,7 @@ u32 nChunk
 - 사라지는 거리 덮어쓰기: objects 의 `cull` → 그 놓인 소품의 LODGroup (`RaiseCull`, 프리팹 값보다 클 때만)
 - 지도: world.json `map` 이 있으면 PoiDiscovery.worldMin = map.min, worldSize = map.max − map.min (map.png 도 그 범위로 그린다)
 - 산 벽 덮개: cliffs.bin 이 있으면 조각마다 LODGroup (위 규격). 파일이 없거나 읽지 못하면 덮개 없이 만들고 경고만 남긴다. 덮개만 다시 만들기: `Tools → Necro → 월드 → 3. 산 벽 덮개만 다시 만들기`
+- 산 벽 덮개 재질 (CliffSkin.mat): Terrain 폴더에 `ground_cliff_albedo.jpg` 가 있으면 그것과 `ground_cliff_normal.png` 를, 없으면 rock 층 텍스처를 쓴다 (타일 = cliffs.bin 의 tile m)
 
 ## 확인용 파일 (생성기 출력 폴더, Unity 는 읽지 않는다)
 

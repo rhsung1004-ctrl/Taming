@@ -197,6 +197,27 @@ finish3("이름", [body], [low], extras=[...], cage=0.006, hard=55)     # size='
   발광 부품만 남기고 덩굴은 뺀다 (예전 `finish_lm` 과 같은 규칙). 텍스처는 `size='auto'` 규칙 (가장 긴 변 1.5 m 이상 2048).
 - 큰 랜드마크는 2048 한 장이라 텍셀이 낮다 (수십 px/m). 근접은 Unity 디테일 재질 stone 이 받친다 (META 에 detail 이 없어도 이름·tags → stone).
 
+### 묘비·석물 묶음 v3 (k7a): grave_slab_a 칠 3회차 — 아직 통과 못 함, B 묶음은 코드만
+
+- 상태 (2026-11-29): grave_slab_a 를 두 번 빌드했지만 (A1·A2) 기준을 다 넘지 못해 B 묶음(grave_slab_b·c, grave_cross, grave_obelisk,
+  grave_tomb, grave_sunken, altar)은 **빌드하지 않았다**. 코드(GRAVE3 조각 층 + `paint_grave3` + 뒷면 금)는 들어 있고 미리보기로 돌아가는 것만 확인했다.
+  월드에는 이전 판(kit_out)을 쓴다 (`_decision.json` 의 "fix").
+- 형태: 앞면은 다듬어 매끈하게(결은 칠의 tooling), 뒷면은 칸 없는 잡음 굴곡 + 잔 알갱이 + **실제 V 홈 금** (`face_cracks()` / grave_slab_a 는
+  금 6줄 + 얇은 떨어짐 3). chisel·pits 층(보로노이 칸)은 쓰지 않는다 — 뒷면 달빛에서 거북등 판·리벳 박은 철판이 됐다 (k6r).
+  사방이 보이는 것(오벨리스크·석관·제단)은 `GRAVE3(k, face=None)`.
+- 칠 `paint_grave3(name, h, k, gain_k=…, weather=…, back=…)` = paint3(`GRAVE3_PAINT`) → 짙은 얼룩 둘(`GRAVE3_MOTTLE`) →
+  뒷면만 짙은 얼룩(`face_mottle`, `GRAVE3_BACK`) → weather3(`GRAVE3_WEATHER`) → 무늬를 옮긴 빗물 한 번 더.
+  - 이끼: `GRAVE3_MOSS` 는 **최종 알베도(선형)** 색이다. paint3 이끼는 `moss_inverse()` 로 대비·gain 을 거꾸로 셈한다 (명도 0.17, hue 99° 로 나옴).
+  - 얼룩 색: 청색 얼룩 (A1) 은 파랑 치우침 0.078, 회색 얼룩은 채도 0.10 으로 무너졌다. 연보라·회갈 얼룩이 채도 0.17·파랑 0.057 을 함께 맞춘다.
+  - weather3 의 얼룩·흙물·이끼는 MIX (고정 색)라 gain 을 올려도 평균이 거의 오르지 않는다 (gain +12% → 평균 +4%). 평균은 덧칠 넓이로 맞춘다.
+- A2 결과 (이전 kit_out 대비): 게임 시점 평균 ±3% 안 (G8 −0.4%, F3 −0.1%, K3 −2.9%, R3 −5.2%), 채도 0.171, 파랑 0.057, 이끼 0.173/99°,
+  BAKE miss 0·steep 0.50%. **못 넘은 것**: 알베도 lum>0.7 0.30% (둥근 윗면 — paint3 `light` 위 밝기 × gain 2.5), p90 H9 +12%·B3 +11%·R3 −10.5%,
+  장면 game 컷·S3 스치는 빛에서 이웃 이전 묘비보다 옅고 매끈해 보인다 (알베도 hf 0.015, 이전 0.032 — 이전 판은 앞면 전체에 풍화 금 그물).
+- 다음에 할 것: (1) 앞면 형태 — 칸 없는 풍화(긴 금 그물 더, 판 테두리 따라 닳아 떨어진 자리, 얕은 떨어짐 여러 개). 칠로는 매끈함을 못 메운다
+  (블록 석조 k7b 와 같은 결론). (2) 위를 보는 면의 밝기를 따로 누른다 (`face_mottle(face=(0,0,1))` 또는 `light` 낮추고 gain 은 덧칠 넓이로).
+  (3) 빌드 전에 굽지 않은 원본 미리보기(작업 보관의 k7awork/pv.py, `patch=` 로 GRAVE3_* 값만 바꿔 봄)로 F3·K3·R3·ALBF·ALBK 를 맞춘다
+      (미리보기 1분. 굽은 결과는 미리보기와 평균 0~4% 차이 — 앞빛은 같고 뒷면·그늘이 조금 어둡다).
+
 ### 예전 방식 (v2, 아직 v3 로 바꾸지 않은 묶음)
 
 - `sculpt(body, voxel, STONE_LAYERS(...))` + `paint(...)` + `finish(..., size=1024, extr=0.03)`. `finish` 의 기본 동작은 그대로이고,
