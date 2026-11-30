@@ -978,9 +978,360 @@ def lerp_c(a, b, t):
     return tuple(x + (y - x) * t for x, y in zip(a, b))
 
 
+# ───────────────────────── 중간 키 땅 덮개 (w8, 2단계 D) ─────────────────────────
+# 왜: 20~60 m 들판이 렌더에서 '풀·고사리가 고르게 깔린 매끈한 둔덕'으로 보였다 (검토 wr3·fr2). 작은 잡동사니(키 0.1 m)는 풀에 묻히고,
+#   풀(키 0.4~0.8 m)은 고르게 깔려 무늬가 없다. 키 0.5~1.3 m 의 덮개 식물을 10~40 m 덩이로 뚜렷하게 나눠 깔아 (worldgen cover_density)
+#   땅이 마른 짚 / 녹슨 고사리 / 엉겅퀴 / 보라 히스 조각보로 읽히게 한다. 풀처럼 지형 detail 인스턴싱이라 그리는 물체 예산을 쓰지 않는다.
+# 만드는 방식: 풀(foliage 묶음)과 같이 굽지 않는다. 정점을 직접 만들고 색 = 정점 색(선형) × 잎 아틀라스 칸, 정점 알파 = 바람 흔들림 (0 뿌리 ~ 1 끝).
+#   재질 슬롯 Foliage → Unity 는 지형 풀 전용 재질(Foliage_Detail: 바람·거리 축소)로 그린다. 삼각형은 풀(400~650)보다 적게 (150~300).
+#   잎 아틀라스 칸은 이미 있는 것만 쓴다 (grass_card 풀잎 묶음, fern 고사리 잎, thorn_leaf 가시 잎, stem 줄기, reed 뾰족한 잎, solid 단색).
+#   도우미(_FGeo·_fcurve·_fstrip …)는 assets_foliage 의 같은 이름 함수를 줄여 옮긴 것이다 (묶음끼리 서로 부르지 않게).
+from mathutils import Quaternion
+_UP = Vector((0, 0, 1))
+
+
+class _FGeo:
+    """정점·면·UV·정점 색 (정점마다 UV 하나) → 메쉬 하나"""
+    def __init__(self):
+        self.v, self.uv, self.c, self.f = [], [], [], []
+
+    def vert(self, p, uv, col):
+        self.v.append(Vector(p)); self.uv.append(tuple(uv)); self.c.append(tuple(col))
+        return len(self.v) - 1
+
+    def face(self, idx, smooth=True):
+        self.f.append((tuple(idx), smooth))
+
+    def tris(self):
+        return sum(len(f[0]) - 2 for f in self.f)
+
+    def normalize_alpha(self):
+        m = max(c[3] for c in self.c) if self.c else 1.0
+        if m > 1e-6:
+            self.c = [(c[0], c[1], c[2], c[3] / m) for c in self.c]
+
+    def build(self, name):
+        me = bpy.data.meshes.new(name)
+        me.from_pydata([tuple(v) for v in self.v], [], [f[0] for f in self.f])
+        me.update(calc_edges=True)
+        o = bpy.data.objects.new(name, me)
+        kit.sc.collection.objects.link(o)
+        me.uv_layers.new(name="UVMap")
+        me.color_attributes.new("Col", 'BYTE_COLOR', 'CORNER')
+        uvl, col = me.uv_layers["UVMap"], me.color_attributes["Col"]
+        for lp in me.loops:
+            uvl.data[lp.index].uv = self.uv[lp.vertex_index]
+            col.data[lp.index].color = self.c[lp.vertex_index]
+        me.materials.append(foliage_mat())
+        for p, f in zip(me.polygons, self.f):
+            p.use_smooth = f[1]
+        return o
+
+
+def _fcurve(root, L, th0, th1, az, p=1.6, n=16, swirl=0.0, floor=None):
+    """뿌리에서 길이 L 인 곡선: 연직에서 기운 각 th0 → th1 (s^p), 방위 az (+ swirl·s)"""
+    pts = [Vector(root)]
+    for i in range(n):
+        s = (i + 0.5) / n
+        th = th0 + (th1 - th0) * s ** p
+        a = az + swirl * s
+        q = pts[-1] + Vector((math.cos(a) * math.sin(th), math.sin(a) * math.sin(th), math.cos(th))) * (L / n)
+        if floor is not None and q.z < floor:
+            q.z = floor
+        pts.append(q)
+    return pts
+
+
+def _fat(pts, s):
+    f = max(0.0, min(1.0, s)) * (len(pts) - 1)
+    i = min(int(f), len(pts) - 2)
+    return pts[i].lerp(pts[i + 1], f - i)
+
+
+def _fstrip(G, pts, svals, side0, wfn, cell, colfn, alfn, fold=0.0, twist=0.0, vflip=False):
+    """곡선을 따라 가는 띠 (fold: 가운데 접힘, 위쪽(+z)으로 접힌 선이 나온다). 마지막 반폭이 0 이면 뾰족한 끝"""
+    P = [_fat(pts, s) for s in svals]
+    n = len(P)
+    T = [(P[min(i + 1, n - 1)] - P[max(i - 1, 0)]).normalized() for i in range(n)]
+    S, sv = [], Vector(side0)
+    for i in range(n):
+        sv = sv - T[i] * sv.dot(T[i])
+        if sv.length < 1e-6:
+            sv = T[i].orthogonal()
+        sv.normalize()
+        if twist and i > 0:
+            sv = Quaternion(T[i], twist * (svals[i] - svals[i - 1])) @ sv
+        S.append(sv.copy())
+    N = [T[i].cross(S[i]).normalized() for i in range(n)]
+    if fold and N[0].z * fold < 0:
+        fold = -fold
+    rows = []
+    for i, s in enumerate(svals):
+        v = 1.0 - s if vflip else s
+        c = colfn(s)
+        c4 = (c[0], c[1], c[2], alfn(s))
+        w = wfn(s)
+        if i == n - 1 and w < 1e-7:
+            rows.append(('t', G.vert(P[i], atlas_uv(cell, 0.5, v), c4)))
+        elif fold:
+            cp = P[i] + N[i] * (fold * w)
+            rows.append(('f', G.vert(P[i] - S[i] * w, atlas_uv(cell, 0.0, v), c4), G.vert(cp, atlas_uv(cell, 0.5, v), c4),
+                         G.vert(cp, atlas_uv(cell, 0.5, v), c4), G.vert(P[i] + S[i] * w, atlas_uv(cell, 1.0, v), c4)))
+        else:
+            rows.append(('q', G.vert(P[i] - S[i] * w, atlas_uv(cell, 0.0, v), c4), G.vert(P[i] + S[i] * w, atlas_uv(cell, 1.0, v), c4)))
+    for i in range(n - 1):
+        a, b = rows[i], rows[i + 1]
+        if b[0] == 't':
+            if a[0] == 'f':
+                G.face((a[1], a[2], b[1])); G.face((a[3], a[4], b[1]))
+            else:
+                G.face((a[1], a[2], b[1]))
+        elif a[0] == 'f':
+            G.face((a[1], a[2], b[2], b[1])); G.face((a[3], a[4], b[4], b[3]))
+        else:
+            G.face((a[1], a[2], b[2], b[1]))
+
+
+def _ftube(G, pts, svals, rfn, sides, colfn, alfn, cell='stem'):
+    """곡선을 따라 가는 가는 관 (마지막 반지름 0 이면 뾰족한 끝)"""
+    P = [_fat(pts, s) for s in svals]
+    n = len(P)
+    T = [(P[min(i + 1, n - 1)] - P[max(i - 1, 0)]).normalized() for i in range(n)]
+    sv = T[0].orthogonal().normalized()
+    rings = []
+    for i, s in enumerate(svals):
+        sv = (sv - T[i] * sv.dot(T[i])).normalized()
+        nv = T[i].cross(sv).normalized()
+        c = colfn(s)
+        c4 = (c[0], c[1], c[2], alfn(s))
+        uv = atlas_uv(cell, 0.5, 0.1 + 0.8 * s)
+        r = rfn(s)
+        if i == n - 1 and r < 1e-7:
+            rings.append([G.vert(P[i], uv, c4)])
+            continue
+        rings.append([G.vert(P[i] + (sv * math.cos(2 * math.pi * k / sides) + nv * math.sin(2 * math.pi * k / sides)) * r, uv, c4)
+                      for k in range(sides)])
+    for i in range(n - 1):
+        A, B = rings[i], rings[i + 1]
+        for k in range(sides):
+            k2 = (k + 1) % sides
+            G.face((A[k], A[k2], B[0]) if len(B) == 1 else (A[k], A[k2], B[k2], B[k]))
+
+
+def _fgrad(c0, c1, c2, mid=0.5):
+    def f(s):
+        if s < mid:
+            return lerp_c(c0, c1, s / mid)
+        return lerp_c(c1, c2, (s - mid) / (1 - mid))
+    return f
+
+
+def _fscl(c, k):
+    return tuple(max(0.0, min(1.0, x * k)) for x in c)
+
+
+def _fexport(name, G):
+    G.normalize_alpha()
+    o = G.build(name)
+    print("TRIS", name, G.tris())
+    if G.tris() > MAX_TRIS:
+        raise RuntimeError("%s 삼각형 %d > %d" % (name, G.tris(), MAX_TRIS))
+    return finish_foliage(name, [o])
+
+
+# 색 (선형, 아틀라스 칸 밝기 0.5~0.9 와 곱해진다). 밤 보라 달빛 아래에서 덩이끼리 색으로 갈리게: 짚 금빛 / 녹슨 구리 / 회녹 + 자홍 / 자줏빛 갈색
+STRAW_TALL = [(0.44, 0.34, 0.14), (0.5, 0.39, 0.17), (0.4, 0.33, 0.17), (0.47, 0.35, 0.12)]
+BRACKEN = [(0.36, 0.14, 0.045), (0.42, 0.19, 0.06), (0.3, 0.12, 0.05), (0.38, 0.22, 0.08)]
+BRACKEN_GREEN = [(0.1, 0.12, 0.04), (0.13, 0.13, 0.05)]
+THISTLE_LEAF = [(0.09, 0.12, 0.085), (0.11, 0.13, 0.09), (0.08, 0.105, 0.08)]
+THISTLE_HEAD = [(0.42, 0.07, 0.3), (0.36, 0.06, 0.32), (0.46, 0.1, 0.27)]
+THISTLE_DRY = (0.3, 0.25, 0.17)
+HEATH = [(0.2, 0.08, 0.17), (0.24, 0.1, 0.2), (0.17, 0.07, 0.12), (0.26, 0.12, 0.13)]
+HEATH_TIP = [(0.42, 0.2, 0.38), (0.38, 0.16, 0.36), (0.34, 0.2, 0.24)]
+
+
+def tussock_tall():
+    """키 큰 마른 풀 포기 (~1.1 m): 풀잎 묶음 카드 10 장이 분수처럼 둥글게 휘고, 낱잎 12 장과 이삭 줄기 4 개. 짚 금빛, 뿌리는 짙은 흙빛"""
+    rng = random.Random(8101)
+    G = _FGeo()
+    Hn = 1.15
+    for i in range(10):                                  # 풀잎 묶음 카드 (적은 삼각형으로 빽빽하게)
+        az = i * 2 * math.pi / 10 + rng.uniform(-0.25, 0.25)
+        L = rng.uniform(0.85, 1.15)
+        th0 = math.radians(rng.uniform(6, 22))
+        th1 = th0 + math.radians(rng.uniform(28, 62))
+        root = Vector((math.cos(az) * 0.05, math.sin(az) * 0.05, -0.03))
+        pts = _fcurve(root, L, th0, th1, az, p=1.7, swirl=rng.uniform(-0.3, 0.3))
+        side0 = Vector((-math.sin(az), math.cos(az), 0))
+        base = rng.choice(STRAW_TALL)
+        j = rng.uniform(0.85, 1.15)
+        W_ = rng.uniform(0.14, 0.2)
+        _fstrip(G, pts, [0.0, 0.35, 0.7, 1.0], side0, lambda s, W_=W_: W_ * (0.7 + 0.5 * s) * (1 - 0.35 * s * s), 'grass_card',
+                _fgrad((0.05, 0.04, 0.025), _fscl(base, 0.8 * j), _fscl(base, 1.25 * j), mid=0.45), lambda s, L=L: s * L / Hn,
+                fold=0.25, twist=rng.uniform(-0.6, 0.6))
+    for i in range(12):                                  # 낱잎: 바깥으로 늘어지고 몇은 꺾인다
+        az = rng.uniform(0, 2 * math.pi)
+        L = rng.uniform(0.7, 1.15)
+        th0 = math.radians(rng.uniform(10, 30))
+        th1 = th0 + math.radians(rng.uniform(40, 95))
+        pts = _fcurve(Vector((math.cos(az) * 0.08, math.sin(az) * 0.08, -0.02)), L, th0, th1, az, p=1.5, floor=0.02)
+        base = rng.choice(STRAW_TALL)
+        j = rng.uniform(0.8, 1.2)
+        w0 = rng.uniform(0.011, 0.017)
+        _fstrip(G, pts, [0.0, 0.4, 0.75, 1.0], Vector((-math.sin(az), math.cos(az), 0)),
+                lambda s, w0=w0: w0 * (1.0 - s ** 2) ** 0.6 + (0.0 if s >= 1 else 0.002), 'stem',
+                _fgrad((0.05, 0.04, 0.025), _fscl(base, 0.85 * j), _fscl(base, 1.3 * j)), lambda s, L=L: s * L / Hn, fold=0.6)
+    for i in range(4):                                   # 이삭 줄기 (위로 곧게, 끝이 고개를 숙인다)
+        az = i * 1.7 + rng.uniform(-0.3, 0.3)
+        L = rng.uniform(1.0, 1.25)
+        pts = _fcurve(Vector((math.cos(az) * 0.03, math.sin(az) * 0.03, -0.01)), L, math.radians(rng.uniform(3, 10)),
+                      math.radians(rng.uniform(30, 60)), az, p=3.0)
+        top = rng.choice(STRAW_TALL)
+        _ftube(G, pts, [0.0, 0.5, 0.82, 1.0], lambda s: 0.004 * (1 - 0.5 * s), 3, _fgrad((0.06, 0.05, 0.03), _fscl(top, 0.8), _fscl(top, 1.2)),
+               lambda s, L=L: s * L / Hn)
+        # 이삭: 끝 18% 를 따라 마름모 낟알 6 개
+        for k in range(6):
+            s = 0.8 + 0.2 * (k + 0.5) / 6
+            p = _fat(pts, s)
+            t = (_fat(pts, min(1.0, s + 0.02)) - _fat(pts, s - 0.02)).normalized()
+            o_ = Quaternion(t, k * 2.4) @ t.orthogonal().normalized()
+            d = (t * 0.8 + o_ * 0.6 - _UP * 0.1).normalized()
+            sd = d.cross(o_).normalized()
+            c = _fscl(top, 1.25)
+            a = s * L / Hn
+            v0 = G.vert(p, atlas_uv('stem', 0.5, 0.05), (c[0] * 0.7, c[1] * 0.7, c[2] * 0.7, a))
+            v1 = G.vert(p + d * 0.022 + sd * 0.008, atlas_uv('stem', 0.0, 0.45), (*c, a))
+            v2 = G.vert(p + d * 0.05, atlas_uv('stem', 0.5, 0.95), (*c, a))
+            v3 = G.vert(p + d * 0.022 - sd * 0.008, atlas_uv('stem', 1.0, 0.45), (*c, a))
+            G.face((v0, v1, v2, v3))
+    return _fexport("tussock_tall", G)
+
+
+def bracken():
+    """녹슨 고사리 덤불 (~1.0 m): 큰 고사리 잎 카드 7 장이 위로 솟았다가 바깥으로 젖혀진다 (5 장은 녹슨 구리빛, 2 장은 짙은 올리브) + 꺾인 마른 줄기 3"""
+    rng = random.Random(8202)
+    G = _FGeo()
+    Hn = 1.1
+    for i in range(8):
+        az = i * 2 * math.pi / 8 + rng.uniform(-0.3, 0.3)
+        L = rng.uniform(0.95, 1.3)
+        th0 = math.radians(rng.uniform(4, 14))          # 줄기는 곧게 서고
+        th1 = math.radians(rng.uniform(92, 112))        # 잎은 바깥으로 눕듯이 펼쳐진다 (우산 모양 고사리 덤불)
+        pts = _fcurve(Vector((math.cos(az) * 0.05, math.sin(az) * 0.05, -0.03)), L, th0, th1, az, p=2.2, swirl=rng.uniform(-0.25, 0.25), floor=0.04)
+        side0 = Vector((-math.sin(az), math.cos(az), 0))
+        green = i in (2, 6)
+        base = rng.choice(BRACKEN_GREEN if green else BRACKEN)
+        j = rng.uniform(0.85, 1.2)
+        Wd = 0.26 * L
+        # 아래 35% 는 잎 없는 줄기 (칸 가운데 좁게), 위쪽이 넓은 잎 (끝으로 좁아지는 세모꼴)
+        _fstrip(G, pts, [0.0, 0.2, 0.38, 0.55, 0.72, 0.88, 1.0], side0,
+                lambda s, Wd=Wd: Wd * (0.04 if s < 0.3 else (0.45 + 0.55 * min(1.0, (s - 0.3) / 0.2)) * (1 - 0.7 * max(0.0, s - 0.55) / 0.45)),
+                'fern', _fgrad(_fscl(base, 0.25), _fscl(base, 0.85 * j), _fscl(base, 1.25 * j), mid=0.4),
+                lambda s, L=L: s * L / Hn, fold=0.3, twist=rng.uniform(-0.4, 0.4))
+    for i in range(3):                                   # 꺾인 마른 줄기 (잎이 떨어진 고사리)
+        az = rng.uniform(0, 2 * math.pi)
+        L = rng.uniform(0.6, 0.85)
+        pts = _fcurve(Vector((math.cos(az) * 0.06, math.sin(az) * 0.06, -0.01)), L, math.radians(rng.uniform(5, 15)),
+                      math.radians(rng.uniform(70, 110)), az, p=4.0)
+        _ftube(G, pts, [0.0, 0.5, 0.8, 1.0], lambda s: 0.005 * (1 - 0.5 * s), 3,
+               _fgrad((0.05, 0.03, 0.02), (0.22, 0.12, 0.05), (0.3, 0.17, 0.07)), lambda s, L=L: s * L / Hn)
+    return _fexport("bracken", G)
+
+
+def thistle():
+    """엉겅퀴 (~1.2 m): 땅에 붙은 가시 잎 방석 6 장 + 곧은 줄기 4 (줄기 잎 둘씩) 끝에 자홍 꽃 머리 (둘은 마른 갈색 씨 머리). 회녹 잎"""
+    rng = random.Random(8303)
+    G = _FGeo()
+    Hn = 1.25
+    for i in range(6):                                   # 방석 잎
+        az = i * 2 * math.pi / 6 + rng.uniform(-0.3, 0.3)
+        L = rng.uniform(0.42, 0.58)
+        pts = _fcurve(Vector((0, 0, -0.01)), L, math.radians(rng.uniform(45, 60)), math.radians(rng.uniform(80, 95)), az, p=1.2, floor=0.02)
+        base = rng.choice(THISTLE_LEAF)
+        _fstrip(G, pts, [0.0, 0.5, 1.0], Vector((-math.sin(az), math.cos(az), 0)), lambda s, L=L: 0.33 * L * (0.6 + 0.4 * math.sin(math.pi * s)) + 0.0,
+                'thorn_leaf', _fgrad(_fscl(base, 0.4), base, _fscl(base, 1.3)), lambda s: s * 0.12, fold=0.25)
+    heads = []
+    for i in range(5):                                   # 줄기
+        az = i * 1.26 + rng.uniform(-0.4, 0.4)
+        L = rng.uniform(0.8, 1.2)
+        pts = _fcurve(Vector((math.cos(az) * 0.05, math.sin(az) * 0.05, -0.01)), L, math.radians(rng.uniform(3, 12)),
+                      math.radians(rng.uniform(10, 24)), az, p=2.0)
+        base = rng.choice(THISTLE_LEAF)
+        _ftube(G, pts, [0.0, 0.45, 1.0], lambda s: 0.009 * (1 - 0.4 * s), 3, _fgrad(_fscl(base, 0.4), base, _fscl(base, 1.1)),
+               lambda s, L=L: s * L / Hn)
+        for k, s in enumerate((0.25, 0.45, 0.65)):       # 줄기 잎 (가시 잎 카드, 엇갈려 비스듬히. 아래 잎이 크다)
+            p = _fat(pts, s)
+            a2 = az + (1 if k % 2 == 0 else -1) * rng.uniform(1.2, 1.9)
+            lp = _fcurve(p, rng.uniform(0.22, 0.3) * (1.15 - 0.4 * s), math.radians(rng.uniform(40, 60)), math.radians(rng.uniform(70, 100)), a2, p=1.2, n=6)
+            _fstrip(G, lp, [0.0, 0.5, 1.0], Vector((-math.sin(a2), math.cos(a2), 0)), lambda s_: 0.075 * math.sin(math.pi * max(0.15, min(0.85, s_))),
+                    'thorn_leaf', _fgrad(_fscl(base, 0.7), base, _fscl(base, 1.3)), lambda s_, s=s, L=L: s * L / Hn, fold=0.2)
+        heads.append((pts[-1], (pts[-1] - pts[-3]).normalized(), L, i >= 3))
+    for (p, t, L, dry) in heads:                         # 꽃 머리: 둥근 꽃받침(팔면체) + 위로 솟은 뾰족한 꽃잎 묶음(교차 카드 셋)
+        a = L / Hn
+        cb = _fscl(THISTLE_LEAF[0], 1.4) if not dry else _fscl(THISTLE_DRY, 0.7)
+        r = 0.055
+        c = p + t * r
+        ax = t
+        u = ax.orthogonal().normalized(); w = ax.cross(u)
+        top = G.vert(c + ax * r * 1.1, atlas_uv('solid', 0.5, 0.5), (*cb, a))
+        bot = G.vert(c - ax * r * 1.2, atlas_uv('solid', 0.5, 0.5), (*_fscl(cb, 0.6), a))
+        ring = [G.vert(c + (u * math.cos(k * math.pi / 2) + w * math.sin(k * math.pi / 2)) * r, atlas_uv('solid', 0.5, 0.5), (*cb, a)) for k in range(4)]
+        for k in range(4):
+            G.face((ring[k], ring[(k + 1) % 4], top)); G.face((ring[(k + 1) % 4], ring[k], bot))
+        hc = rng.choice(THISTLE_HEAD) if not dry else THISTLE_DRY
+        for k in range(3):                               # 꽃잎 묶음 (reed 칸의 뾰족한 잎끝)
+            ang = k * math.pi / 3
+            sd = (u * math.cos(ang) + w * math.sin(ang)) * (0.075 if not dry else 0.085)
+            b0 = c + ax * r * 0.6
+            b1 = b0 + ax * (0.13 if not dry else 0.09)
+            q = [G.vert(b0 - sd, atlas_uv('reed', 0.1, 0.05), (*_fscl(hc, 0.6), a)), G.vert(b0 + sd, atlas_uv('reed', 0.9, 0.05), (*_fscl(hc, 0.6), a)),
+                 G.vert(b1 + sd * 1.3, atlas_uv('reed', 0.9, 0.95), (*_fscl(hc, 1.2), a)), G.vert(b1 - sd * 1.3, atlas_uv('reed', 0.1, 0.95), (*_fscl(hc, 1.2), a))]
+            G.face(q)
+    return _fexport("thistle", G)
+
+
+def heath_mound():
+    """히스 둔덕 (~1.2 m 폭, 키 0.5 m): 낮은 둥근 덩이 (짙은 자두빛 반구) 위에 짧은 잔가지 카드 22 쌍이 바깥으로 비스듬히 선다. 끝은 연보라, 몇은 녹슨 갈색"""
+    rng = random.Random(8404)
+    G = _FGeo()
+    Hn = 0.55
+    Rm, Hm = 0.55, 0.3                                   # 반구 덩이 (안이 비쳐 보이지 않게)
+    rings = []
+    for j, (rr, zz) in enumerate(((Rm * 1.02, -0.03), (Rm * 0.8, Hm * 0.62), (Rm * 0.42, Hm * 0.95))):
+        cdk = _fscl((0.13, 0.07, 0.07), 0.3 + 0.12 * j)     # 덩이 속은 짙은 흙빛 자두색 (단색 칸이 밝아 아주 어둡게)
+        rings.append([G.vert((math.cos(2 * math.pi * k / 8 + j * 0.2) * rr * rng.uniform(0.92, 1.08),
+                              math.sin(2 * math.pi * k / 8 + j * 0.2) * rr * rng.uniform(0.92, 1.08), zz),
+                             atlas_uv('solid', 0.5, 0.5), (*cdk, 0.0)) for k in range(8)])
+    topv = G.vert((0, 0, Hm), atlas_uv('solid', 0.5, 0.5), (*_fscl((0.13, 0.07, 0.07), 0.55), 0.0))
+    for j in range(2):
+        A, B = rings[j], rings[j + 1]
+        for k in range(8):
+            G.face((A[k], A[(k + 1) % 8], B[(k + 1) % 8], B[k]))
+    for k in range(8):
+        G.face((rings[2][k], rings[2][(k + 1) % 8], topv))
+    for i in range(28):                                  # 잔가지 카드 (grass_card 칸 = 끝이 갈라진 짧은 잔가지 묶음)
+        r = Rm * math.sqrt(rng.uniform(0.05, 1.0)) * 0.98
+        a = rng.uniform(0, 2 * math.pi)
+        z0 = Hm * (1 - (r / Rm) ** 2) ** 0.5 * 0.8 - 0.04
+        root = Vector((math.cos(a) * r, math.sin(a) * r, z0))
+        L = rng.uniform(0.26, 0.38) * (1.15 - 0.35 * r / Rm)
+        lean = math.radians(10 + 55 * r / Rm + rng.uniform(-8, 8))
+        base = rng.choice(HEATH)
+        tip = rng.choice(HEATH_TIP) if rng.random() > 0.2 else (0.32, 0.18, 0.08)
+        for q in range(2):                               # 엇갈린 두 장
+            az = rng.uniform(0, 2 * math.pi) + q * math.pi / 2
+            pts = _fcurve(root, L, lean * 0.6, lean, a, p=1.5, n=6)
+            W_ = rng.uniform(0.1, 0.14)
+            _fstrip(G, pts, [0.0, 0.55, 1.0], Vector((-math.sin(az), math.cos(az), 0.0)), lambda s, W_=W_: W_ * (0.8 + 0.3 * s), 'grass_card',
+                    _fgrad(_fscl(base, 0.5), base, tip, mid=0.5), lambda s, L=L, z0=z0: (z0 + s * L) / Hn * 0.6)
+    return _fexport("heath_mound", G)
+
+
 BUILDERS = [
     ("pebbles_a", pebbles_a), ("twigs_a", twigs_a), ("bones_bits", bones_bits),
     ("leaf_litter", leaf_litter), ("shrub_dry", shrub_dry), ("mushrooms_glow", mushrooms_glow),
+    # w8: 중간 키 땅 덮개 4종 (굽지 않는 foliage 방식, 재질 Foliage → Unity 지형 풀 전용 재질)
+    ("tussock_tall", tussock_tall), ("bracken", bracken), ("thistle", thistle), ("heath_mound", heath_mound),
 ]
 
 # META: kind detail (지형 detail 프로토타입). 그 밖에 월드 생성기용 권장값 (Unity 도구는 모르는 키를 무시한다):
@@ -1003,7 +1354,16 @@ META = {
                            place=["field", "ridge", "forest_edge"], density=0.35, max_slope=30, ground_align=0.0),
     "mushrooms_glow": dict(_CL, tags=["nature", "forest", "swamp", "light", "clutter"], footprint=0.2, scale=[0.8, 1.4],
                            place=["forest", "damp", "tree_base"], density=0.3, max_slope=20, ground_align=0.8),
+    # w8: 중간 키 땅 덮개 (Foliage 재질: 풀처럼 바람에 흔들리고 지형 풀 거리 끝에서 오그라든다). 들판에 10~40 m 덩이로 (worldgen cover_density)
+    "tussock_tall":   dict(_CL, tags=["nature", "field", "cover"], footprint=0.5, scale=[0.8, 1.25], tilt=6,
+                           place=["field", "ridge"], density=0.9, max_slope=30, ground_align=0.5),
+    "bracken":        dict(_CL, tags=["nature", "field", "forest", "cover"], footprint=0.6, scale=[0.8, 1.25], tilt=6,
+                           place=["field_low", "forest_edge", "slope"], density=0.9, max_slope=32, ground_align=0.5),
+    "thistle":        dict(_CL, tags=["nature", "field", "cover"], footprint=0.4, scale=[0.8, 1.2], tilt=5, align=False,
+                           place=["field", "ruin"], density=0.7, max_slope=28, ground_align=0.0),
+    "heath_mound":    dict(_CL, tags=["nature", "field", "cover"], footprint=0.6, scale=[0.8, 1.3], tilt=4,
+                           place=["ridge", "field"], density=0.9, max_slope=30, ground_align=0.5),
 }
 
 _NAMES = [n for n, _ in BUILDERS]
-PREVIEWS = [("all", _NAMES, False)]
+PREVIEWS = [("all", _NAMES, False), ("cover", ["tussock_tall", "bracken", "thistle", "heath_mound"], False)]

@@ -41,7 +41,7 @@ namespace Necro.EditorTools
         // 풀 밀도 배율. 풀 프로토타입이 useDensityScaling = true 라 모든 풀이 고르게 줄어든다
         // (품질 설정의 terrainDetailDensityScale 이 한 번 더 곱해진다). 1 = 생성기 밀도 그대로
         const float DetailDensity = 0.75f;
-        const int MaxDetails = 12;          // detail_0/1/2.png (RGBA × 3): 풀 6종 + 땅 잡동사니 6종
+        const int MaxDetails = 16;          // detail_0/1/2/3.png (RGBA × 4): 풀 6종 + 땅 잡동사니 6종 + 중간 키 땅 덮개 4종 (2단계 D)
         static readonly string[] FxTypes = { "mist", "wisps", "soulfire", "fireflies" };
         static readonly string Title = "1장 오픈월드 만들기";
 
@@ -67,7 +67,7 @@ namespace Necro.EditorTools
             public float fogDensity;
             public Vector2 mapMin, mapSize;                       // 지도 그림이 덮는 범위 (world.json map, 없으면 지형 전체)
             public ushort[] heights;                              // heightRes × heightRes, 행 = Z(남→북), 열 = X(서→동)
-            public Color32[] splat0, splat1, detail0, detail1, detail2;   // GetPixels32: 행 0 = 아래 줄 = 남쪽. detail2 = 땅 잡동사니
+            public Color32[] splat0, splat1, detail0, detail1, detail2, detail3;   // GetPixels32: 행 0 = 아래 줄 = 남쪽. detail2 = 땅 잡동사니, detail3 = 땅 덮개
             public List<string> treeProtos = new List<string>();
             public List<float[]> trees = new List<float[]>();     // [proto, x, z, yawDeg, scale]
             public List<ObjDesc> objects = new List<ObjDesc>();
@@ -360,6 +360,7 @@ namespace Necro.EditorTools
             if (w.details.Count > 0) w.detail0 = LoadPng("detail_0.png", w.detailRes, errors);
             if (w.details.Count > 4) w.detail1 = LoadPng("detail_1.png", w.detailRes, errors);
             if (w.details.Count > 8) w.detail2 = LoadPng("detail_2.png", w.detailRes, errors);   // 땅 잡동사니
+            if (w.details.Count > 12) w.detail3 = LoadPng("detail_3.png", w.detailRes, errors);  // 중간 키 땅 덮개 (짚·고사리·엉겅퀴·히스)
 
             ReadTrees(w, errors);
             ReadObjects(w, errors, warnings);
@@ -806,7 +807,7 @@ namespace Necro.EditorTools
                     {
                         if (channelToProto[k] < 0) continue;
                         long sum;
-                        var px = k < 4 ? w.detail0 : k < 8 ? w.detail1 : w.detail2;
+                        var px = k < 4 ? w.detail0 : k < 8 ? w.detail1 : k < 12 ? w.detail2 : w.detail3;
                         td.SetDetailLayer(0, 0, channelToProto[k], NecroWorldGrid.TileDetails(px, k & 3, w.detailRes, n, tx, tz, w.details[k].maxPerCell, k, out sum));
                         st.details += sum;
                     }

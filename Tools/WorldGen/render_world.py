@@ -420,6 +420,16 @@ def props(cam_u, radius=None):
 # w7: Unity 는 칸 값 × maxPerCell 에 Terrain.detailObjectDensity (NecroWorldBuilder.DetailDensity 0.75) 를 한 번 더 곱한다.
 # 예전 렌더는 이것을 빼 풀·잡동사니를 1.33 배 많이 그렸다 (검토 wr3). 예전 렌더와 맞춰 볼 때만 RENDER_DETAIL_DENSITY=1
 DETAIL_DENSITY = float(os.environ.get("RENDER_DETAIL_DENSITY", "0.75"))
+# w8: Unity 의 지형 풀 전용 재질(Foliage_Detail)은 카메라에서 _FadeStart ~ _FadeEnd m 사이에서 포기를 뿌리 쪽으로 오그라뜨린다
+# (NecroWorldImport.FoliageDetailMaterial: TerrainDetailDistance × 0.84 ~ × 0.96 = 58.8 ~ 67.2 m. 2단계 C 까지는 × 0.7 = 49 m 부터).
+# 예전 렌더는 이것을 빼 49~70 m 풀을 다 자란 크기로 그렸다. Foliage 재질 detail(풀·땅 덮개)만 줄이고, 굽기 재질 땅 잡동사니는 그대로 (70 m 에서 끊김).
+# 예전 판을 그때 Unity 값으로 볼 때: RENDER_FADE=49,67.2. 끄기: RENDER_FADE=0,0
+_FADE = [float(v) for v in os.environ.get("RENDER_FADE", "58.8,67.2").split(",")]
+
+
+def is_foliage(name):
+    o = src(name)
+    return o is not None and any(m is not None and m.name.startswith("Foliage") for m in o.data.materials)
 
 
 def grass_np(cam_u, fwd_u, radius=70.0, seed=3):
@@ -456,6 +466,14 @@ def grass_np(cam_u, fwd_u, radius=70.0, seed=3):
         ys = np.array([hsample(a, b) for a, b in zip(rx, rz)], np.float32)
         s = rng.uniform(d["minScale"], d["maxScale"], n)
         yaw = rng.uniform(0, 2 * math.pi, n)
+        if _FADE[1] > 0 and is_foliage(d["asset"]):          # w8: Foliage_Detail 거리 축소 (Unity 와 같게)
+            dist3 = np.sqrt((rx - cx) ** 2 + (rz - cz) ** 2 + (ys - cam_u[1]) ** 2)
+            s = s * (1 - np.clip((dist3 - _FADE[0]) / max(_FADE[1] - _FADE[0], 0.01), 0, 1))
+            keep = s > 0.02
+            rx, rz, ys, s, yaw = rx[keep], rz[keep], ys[keep], s[keep], yaw[keep]
+            n = int(keep.sum())
+            if n == 0:
+                continue
         rots = np.stack([np.zeros(n), np.zeros(n), yaw], 1)
         instancer(d["asset"], np.stack([rx, rz, ys], 1), rots, s)
         total += n

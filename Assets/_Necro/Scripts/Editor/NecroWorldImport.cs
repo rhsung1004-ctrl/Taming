@@ -623,7 +623,9 @@ namespace Necro.EditorTools
             var atlas = AssetDatabase.LoadAssetAtPath<Texture2D>(AtlasPath);
             if (atlas != null && m.GetTexture("_BaseMap") != atlas) { m.SetTexture("_BaseMap", atlas); dirty = true; }
             if (!m.enableInstancing) { m.enableInstancing = true; dirty = true; }
-            float start = TerrainDetailDistance * 0.7f, end = TerrainDetailDistance * 0.96f;
+            // 오그라들기 시작 = 거리 × 0.84 (58.8 m). 2단계 D: × 0.7 (49 m) 이면 20~60 m 들판의 중간 키 땅 덮개(짚·고사리·엉겅퀴·히스)가
+            // 50 m 부터 줄어 '조각보' 무늬가 먼 쪽에서 사라졌다. 끝(× 0.96 = 67.2 m)은 그대로라 끊기는 경계는 여전히 감춰진다 (삼각형 수는 같다)
+            float start = TerrainDetailDistance * 0.84f, end = TerrainDetailDistance * 0.96f;
             if (m.HasProperty("_FadeStart") && (m.GetFloat("_FadeStart") != start || m.GetFloat("_FadeEnd") != end))
             {
                 m.SetFloat("_FadeStart", start);
