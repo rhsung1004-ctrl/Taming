@@ -445,6 +445,69 @@ def face_cracks(o, seed, u_rng, z_rng, to3, nrm, n=4, length=(0.2, 0.4), width=0
     engrave_v(o, st, nrm, width, depth, floor=0.25)
     return o
 
+
+def spall_soft(p, n, size, depth, rng, nv=22, rough=0.32, wall=0.3):
+    """(kfix) 가장자리가 불규칙한 얕은 떨어짐 커터 — spall() 의 곧은 변 다각형(slice_rock 7면) 대신
+    윤곽 nv 점의 반지름을 두 옥타브 잡음으로 흔든다. 바닥은 윤곽의 (1 - wall) 크기로 depth 아래, 벽은 비스듬히, 바닥은 살짝 기운 평면.
+    p 표면 점, n 바깥 방향, size (가로, 세로 반지름), depth 파낼 깊이 (m)"""
+    n = Vector(n).normalized()
+    ph = Vector((rng.uniform(-90, 90), rng.uniform(-90, 90), rng.uniform(-90, 90)))
+    rad = []
+    for i in range(nv):
+        a = 2 * math.pi * i / nv
+        q = Vector((math.cos(a), math.sin(a), 0.0))
+        r = 1.0 + rough * (mnoise.noise(q * 1.2 + ph) + 0.55 * mnoise.noise(q * 3.3 + ph * 1.7) + 0.25 * mnoise.noise(q * 7.1 - ph))
+        rad.append((math.cos(a) * size[0] * max(0.4, r), math.sin(a) * size[1] * max(0.4, r)))
+    tx, ty = rng.uniform(-0.35, 0.35), rng.uniform(-0.35, 0.35)
+    top = depth * 0.8
+    st = 1.0 + wall * top / depth
+    vs = [Vector((x * st, y * st, top)) for x, y in rad]
+    for x, y in rad:
+        z = -depth * (1.0 + tx * x / size[0] + ty * y / size[1])
+        vs.append(Vector((x * (1 - wall), y * (1 - wall), min(z, -depth * 0.35))))
+    faces = [tuple(range(nv)), tuple(range(2 * nv - 1, nv - 1, -1))]
+    for i in range(nv):
+        j = (i + 1) % nv
+        faces.append((i, nv + i, nv + j, j))
+    q = n.to_track_quat('Z', 'Y').to_matrix().to_4x4() @ Matrix.Rotation(rng.uniform(0, 6.28), 4, 'Z')
+    M = Matrix.Translation(Vector(p)) @ q
+    return mesh_from("spall_soft", [M @ v for v in vs], faces)
+
+
+def crack_tree(rng, p0, direction, length, segs, wander, y, w=(0.011, 0.004), d=(0.008, 0.002), branches=2, blen=0.4):
+    """(kfix) 굵기·깊이가 들쭉날쭉 줄어드는 금 + 거기서 갈라진 가는 금: [(a, b, 폭, 깊이), ...] (engrave_tree 로 판다).
+    폭이 고른 V 홈 금은 칠한 '펜 선'처럼 읽혔다 (kr3). w·d: (시작, 끝) 폭·깊이 (m)"""
+    main = crack_strokes(rng, p0, direction, length, segs, wander, y)
+    n = len(main)
+    out = []
+    for i, (a, b) in enumerate(main):
+        t = i / max(1, n - 1)
+        out.append((a, b, (w[0] + (w[1] - w[0]) * t) * rng.uniform(0.7, 1.25), (d[0] + (d[1] - d[0]) * t) * rng.uniform(0.55, 1.3)))
+    for _ in range(branches):
+        if n < 3:
+            break
+        i = rng.randint(1, n - 2)
+        a0, b0 = main[i]
+        dv = b0 - a0
+        ang = rng.choice((-1, 1)) * rng.uniform(0.5, 1.1)
+        c, s = math.cos(ang), math.sin(ang)
+        bd = Vector((dv.x * c - dv.z * s, 0.0, dv.x * s + dv.z * c))
+        sub = crack_strokes(rng, b0, bd, length * blen * rng.uniform(0.6, 1.2), max(3, segs // 2), wander * 1.2, y)
+        t0 = i / max(1, n - 1)
+        wb = (w[0] + (w[1] - w[0]) * t0) * 0.5
+        for m, (p, q) in enumerate(sub):
+            tt = m / max(1, len(sub) - 1)
+            out.append((p, q, max(0.0035, wb * (1 - 0.45 * tt)), max(0.0012, d[1] * (1.2 - 0.6 * tt) * rng.uniform(0.7, 1.2))))
+    return out
+
+
+def engrave_tree(o, segs, nrm, floor=0.25):
+    """(kfix) crack_tree 의 [(a, b, 폭, 깊이)] 를 획마다 다른 폭·깊이의 V 홈으로 판다"""
+    cs = [vgroove(a, b, nrm, wd, dp, floor) for a, b, wd, dp in segs]
+    if cs:
+        cut(o, cs)
+    return o
+
 # ───────────────────────── 덧칠 (kit.paint 뒤에 얹는다) ─────────────────────────
 def _final_color(mat):
     b = mat.node_tree.nodes["Principled BSDF"]
@@ -864,6 +927,18 @@ def round_top(w, z0, h_side, steps=22, lop=0.0):
 
 
 # ───────────────────────── 소품 ─────────────────────────
+# kfix (2026-11-30, kr3 의 grave_slab_a 4회차): 앞면 형태 풍화 (폭·깊이가 줄어드는 금 + 갈라진 가는 금, 불규칙한 얕은 떨어짐 여섯,
+#   칸 없는 잡음 굴곡·잔 알갱이) + 위를 보는 면 누르기 (light 0.55 → 0.3, 위 얼룩 top) + 받침 옆면은 이끼 대신 회갈 흙물 +
+#   앞면 구름 얼룩을 줄이고 빗물 줄을 들쭉날쭉하게. False 면 k7a A2 판 그대로 만든다
+GRAVE_A_KFIX = True
+GRAVE_A_KFIX_PAINT = dict(light=0.3, gain=2.3, contrast=0.0, hue_var=0.7)
+# 빗물 줄 짙게·덜 고르게, 땅에서 0.38 m 까지 오른 흙물(회갈 올리브, 받침 옆면 이끼 대신), 이끼는 0.3 m 아래·위를 보는 면, 물때 얼룩 0.45
+GRAVE_A_KFIX_WEATHER = dict(rain_h=0.68, rain_cover=0.75, rain_w=8.0, rain_color=(0.4, 0.36, 0.33), mud=0.75, mud_h=0.38,
+                            mud_color=(0.13, 0.115, 0.085), moss_h=0.3, moss_top=1.0, mottle=0.45, groove=0.85, groove_color=(0.3, 0.27, 0.27))
+GRAVE_A_KFIX_MOTTLE = dict(dark=0.35, dark_color=(0.07, 0.056, 0.078))
+GRAVE_A_KFIX_TOP = dict(amount=0.85, color=(0.09, 0.085, 0.09), scale=3.5, band=(0.38, 0.56))
+
+
 def grave_slab_a():
     """위가 둥근 묘비: 액자처럼 판 면, 십자가와 비문, 깨진 어깨, 겹겹이 떨어진 풍화, 아래쪽 이끼, 작은 덩굴.
     v3: 저폴리는 새기기 전 깨끗한 형태(평평한 면·곧은 모서리 + 단단한 모서리), 원본은 되붙인 리메시 + 평면 끌 자국, paint3, cage 굽기 2048"""
@@ -913,7 +988,17 @@ def grave_slab_a():
     # k6: 금 두 줄 더 — 왼쪽 깨진 자국에서 판 안으로, 왼쪽 아래 모서리에서 비스듬히 위로 (이전 판처럼 금이 판을 가로지르게)
     ck += crack_strokes(random.Random(91), (-0.3, yf, 0.66), (1, 0, -0.35), 0.24, 6, 0.4, yf)
     ck += crack_strokes(random.Random(92), (-0.24, yf, 0.18), (0.45, 0, 1), 0.36, 7, 0.4, yf)
-    engrave_v(slab, ck, (0, -1, 0), 0.0075, 0.005, floor=0.25)
+    if GRAVE_A_KFIX:
+        # kfix: 폭이 고른 금 다섯 줄은 칠한 '펜 선'처럼 읽혔다 (kr3). 굵은 금 둘(큰 깨짐에서 내려오는 금, 왼쪽 아래에서 올라오는 금)은
+        # 폭·깊이가 들쭉날쭉 줄어들고 가는 금이 갈라진다. 나머지 셋은 가는 금 (1 갈래). 같은 난수 씨앗이라 금 자리는 k7a 와 비슷하다
+        tr = crack_tree(random.Random(71), (0.185, yf, 0.94), (-0.3, 0, -1), 0.5, 9, 0.35, yf, w=(0.012, 0.0045), d=(0.0095, 0.0028), branches=3, blen=0.35)
+        tr += crack_tree(random.Random(92), (-0.24, yf, 0.18), (0.45, 0, 1), 0.38, 7, 0.4, yf, w=(0.0095, 0.004), d=(0.0075, 0.0024), branches=2, blen=0.4)
+        tr += crack_tree(random.Random(55), (-0.27, yf, 0.97), (0.35, 0, -1), 0.28, 6, 0.45, yf, w=(0.0055, 0.0035), d=(0.003, 0.0015), branches=1)
+        tr += crack_tree(random.Random(56), (-0.275, yf, 0.42), (1, 0, -0.35), 0.22, 5, 0.4, yf, w=(0.005, 0.0035), d=(0.0028, 0.0015), branches=1)
+        tr += crack_tree(random.Random(91), (-0.3, yf, 0.66), (1, 0, -0.35), 0.22, 6, 0.4, yf, w=(0.005, 0.0035), d=(0.003, 0.0015), branches=1)
+        engrave_tree(slab, tr, (0, -1, 0), floor=0.25)
+    else:
+        engrave_v(slab, ck, (0, -1, 0), 0.0075, 0.005, floor=0.25)
     # k7a A2: 뒷면에도 실제 금 (칸 무늬 없이 긴 금 네 줄 — 이전 판 뒷면의 풍화 금처럼 달빛에서 읽히게). 따로 받은 난수
     yb = T_ / 2
     bk = crack_strokes(random.Random(301), (0.14, yb, 0.92), (-0.35, 0, -1), 0.42, 8, 0.45, yb)
@@ -927,6 +1012,17 @@ def grave_slab_a():
     sps = [spall((0.2, y0, 0.3), (0, -1, 0), (0.09, 0.06), 0.01, rng),
            spall((-0.24, y0, 0.98), (0, -1, 0.2), (0.07, 0.05), 0.008, rng),
            spall((0.325, 0.0, 0.55), (1, 0, 0), (0.06, 0.09), 0.012, rng)]
+    if GRAVE_A_KFIX:
+        # kfix: 앞면 떨어짐은 곧은 변 다각형(slice_rock) 대신 가장자리가 불규칙한 얕은 떨어짐 여섯 (따로 받은 난수 — rng 소비는 위와 같다)
+        for c in sps[:2]:
+            delete(c)
+        frng = random.Random(611)
+        sps = [spall_soft((0.2, yf, 0.3), (0, -1, 0), (0.085, 0.06), 0.007, frng),
+               spall_soft((-0.24, y0, 0.98), (0, -1, 0.2), (0.07, 0.05), 0.009, frng),
+               spall_soft((-0.29, y0, 0.52), (0, -1, 0), (0.045, 0.08), 0.01, frng),
+               spall_soft((0.08, yf, 0.2), (0, -1, 0), (0.07, 0.045), 0.006, frng),
+               spall_soft((0.27, y0, 0.72), (0, -1, 0), (0.05, 0.065), 0.011, frng),
+               spall_soft((-0.12, yf, 0.33), (0, -1, 0), (0.05, 0.04), 0.005, frng)] + sps[2:]
     # k7a A2: 뒷면 얇은 떨어짐 둘 (뒷면이 새로 다듬은 판처럼 고르지 않게). 따로 받은 난수라 앞의 형태는 그대로
     brng = random.Random(305)
     sps += [spall((-0.12, yb, 0.74), (0, 1, 0.15), (0.1, 0.075), 0.01, brng),
@@ -958,7 +1054,15 @@ def grave_slab_a():
             dict(back, t='grain', scale=70.0, amp=0.0005),
             dict(back, t='cracks', scale=2.4, width=0.02, depth=0.004, warp=0.08, cover=0.22, cover_scale=0.9),
             {'t': 'cracks', 'scale': 2.2, 'width': 0.02, 'depth': 0.004, 'warp': 0.08, 'cover': 0.12, 'cover_scale': 0.8}]
-    carve(body, 0.0025, [{'t': 'lumps', 'scale': 0.7, 'amp': 0.0009}], fine, seed=11, edge_from=esrc, store='hgt')
+    coarse = [{'t': 'lumps', 'scale': 0.7, 'amp': 0.0009}]
+    if GRAVE_A_KFIX:
+        # kfix: 앞면도 칸 없는 잡음 굴곡·잔 알갱이로 삭게 (매끈한 다듬은 면 + 칠 얼룩 → '덜 낡은 돌', kr3 hf 0.015).
+        # coarse 에 넣어 'hgt'(금 짙게 칠하는 속성)에는 들어가지 않는다 — 굴곡이 구름 얼룩으로 칠해지지 않게
+        front = {'face': (0, -1, 0), 'face_lo': 0.3, 'face_hi': 0.7}
+        coarse += [dict(front, t='lumps', scale=10.0, amp=0.0014, detail=2.0),
+                   dict(front, t='lumps', scale=26.0, amp=0.0007, detail=2.0),
+                   dict(front, t='grain', scale=75.0, amp=0.00045)]
+    carve(body, 0.0025, coarse, fine, seed=11, edge_from=esrc, store='hgt')
     drip_attr(body)                        # k6: 빗물 때가 그 자리 윗변·깨진 어깨 바로 아래에서 시작하게 ('dtop')
     # v3b 칠: 모서리 빛은 좁고 덜 밝게(흰 외곽선 → 장난감), 틈·글자 그늘 진하게, 삭은 얼룩·흙물 더 (오래 버려진 돌)
     # contrast·pivot: 밝은 곳은 그대로, 어두운 곳은 더 어둡게 (게임 시점 p90/평균 대비를 이전보다 크게). gain: 평균은 이전 ±10%
@@ -973,7 +1077,11 @@ def grave_slab_a():
     # 빗물 때 한 번 더(무늬를 옮겨 뒷면에도), 뒷면만 짙은 얼룩(GRAVE3_BACK). 형태·모서리 빛(0.5/0.42/0.45)·글자는 k6 그대로
     # (k7a A2 결과·남은 것: README '묘비·석물 묶음 v3 (k7a)')
     # k7a A2: 위를 보는 면(받침 윗면·어깨) 이끼 더 (moss_top 1.0)
-    m = paint_grave3("slab_a", 1.1, k=1.0, weather=dict(rain_h=0.68, mud_h=0.45, moss_h=0.42, moss_top=1.0))
+    if GRAVE_A_KFIX:
+        m = paint_grave3("slab_a", 1.1, k=1.0, weather=dict(GRAVE_A_KFIX_WEATHER), mottle=dict(GRAVE_A_KFIX_MOTTLE),
+                         top=dict(GRAVE_A_KFIX_TOP), **GRAVE_A_KFIX_PAINT)
+    else:
+        m = paint_grave3("slab_a", 1.1, k=1.0, weather=dict(rain_h=0.68, mud_h=0.45, moss_h=0.42, moss_top=1.0))
     set_mat(body, m)
     print("LOW grave_slab_a", tri_count(low))
     # 왼쪽 뒤 받침에서 기어오르는 덩굴 (조금)

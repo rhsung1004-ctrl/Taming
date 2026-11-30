@@ -218,6 +218,60 @@ finish3("이름", [body], [low], extras=[...], cage=0.006, hard=55)     # size='
   (3) 빌드 전에 굽지 않은 원본 미리보기(작업 보관의 k7awork/pv.py, `patch=` 로 GRAVE3_* 값만 바꿔 봄)로 F3·K3·R3·ALBF·ALBK 를 맞춘다
       (미리보기 1분. 굽은 결과는 미리보기와 평균 0~4% 차이 — 앞빛은 같고 뒷면·그늘이 조금 어둡다).
 
+### 바위·고목 시범 3회차 (k8): rock_b · dead_tree_a — 통과 못 함, C·D 묶음은 이전 판
+
+- 상태 (2026-11-30): 3회차(마지막)도 '이전 판(kit_out)보다 확실히 낫다'가 아니어서 `_decision.json` 에 둘 다 **"old"**.
+  C 바위·절벽(rock_a·rock_c·rock_flat·cliff_a·b·c·rubble)과 D 나무(dead_tree_b·c·tree_giant·stump·log_fallen·roots)는 넓히지 않는다.
+  코드(아래 도구와 `ROCK8*`·`BARK8*` 값)는 저장소에 있고, 마지막 빌드는 작업 보관 kit_v3c 에 있다.
+- 고친 것 (2회차 k6r 지적):
+  - 바위: 정 자국 벌집(pocks)·고정 방향 veins 호랑이 줄 → `rock_fine` (칸 없는 결 턱 + 면마다 방향이 다른 드문 금, 노멀 홈과 같은 자리 어둡게).
+    땅 가시 조각은 `_fill_neck`, 상자 홈은 `grain_steps(wall=42·40, tilt=10)`. 이끼는 최종 색 `ROCK8_MOSS` (명도 0.18, hue 100°).
+  - 고목: 뿌리 '얼굴' = 줄기 무리의 굽기 우리가 reach 0.06 에 막혀 원본 속에서 광선이 출발 → `cage_reach=0.14` + `finish(backface_fix=True)`.
+    껍질 둘째 옥타브 `bark_fine` (가지 방향 작은 판·가로 잔금·잔 붓결·판 테두리 입술), 채도 `tone_final(sat=0.75)` → 0.108.
+- 못 넘은 것:
+  - 바위: 큰 평면이라 빛·그늘 차이가 이전 판(둥근 덩어리 + 강한 노멀)보다 크다. 앞빛·역광을 +10% 안에 넣으면 뒤 그늘 R3 가 −12~−18%.
+    장면(game·main 컷)에서 이웃 이전 소품보다 창백하고 매끈하다 (알베도 hf 0.028, 이전 0.058).
+  - 고목: 8~10 m 에서는 이전과 거의 같고, 3 m 에서는 이전 판의 밝은 능선 그물이 더 또렷하다. 역광 B3 p90 +16%, 알베도 lum>0.7 0.32%.
+- 새 도구 (kit.py — 모두 새 함수·선택 인자, 기본값이면 예전과 같다):
+  - `rock_fine(mat, k, relief, rel_scale, rel_e, rel_steps, rel_d, grain2, cracks, crack_*, facet_scale, tone, rel_dark)`: 자연 깨진 면의 잔 형태.
+  - `bark_fine(mat, k, attr='gdir', plates, plate_*, cross, cross_*, dark, bright, streak, streak_*, ridge, on_ridge, lip, lip_w, lip_color)`:
+    껍질 둘째 옥타브. `on_ridge` = 큰 골 속 범프 줄임 (잔결 범프가 골 벽에 겹치면 steep 3.74% 였다 → 1.99%). `lip`·`streak` 은 색만.
+  - `store_guide_dir(o, guide, name)` (tree_build(dstore='gdir')), `repair_backfaces` (finish(backface_fix=)), `side_tint(mat, axis, amount)`,
+    `tone_final(mat, sat, gain)`. assets_nature: `_plane_cut`, `_fill_neck`, `tree_build(..., dstore=, bury_k=)`, `tree_low_uv(bury_k=)`.
+- 배운 것:
+  - weather3 의 `mottle_color` 는 최종 선형 색이다. 바위 알베도(선형 0.09)보다 밝은 (0.15, 0.148, 0.135) 를 올리면 얼룩이 오히려 바래게 한다.
+  - weather3 덧칠(MIX)은 gain 을 받지 않는다 — gain 을 4% 올려도 평균은 1~2% 오른다.
+  - `_plane_cut` 방향을 조금 바꾸면 뒤따르는 grain_steps 자리가 달라져 형태·밝기가 크게 흔들린다 (F3 −11~+15%). 형태를 정한 뒤에는 칠만 바꾼다.
+  - 굽지 않은 원본 미리보기(작업 보관 k8work/pv.py, `patch=`)는 굽은 결과보다 앞빛 +2%, 뒤 그늘 R3 −4~5% 쪽으로 나온다.
+
+### 검토 반영 (kfix, 2026-11-30): wall_ruin_a 채도 · grave_slab_a 4회차 · pebbles_a 다시
+
+독립 검토 kr3 이 "fix"·needs_work 로 돌린 셋을 고쳤다. 모든 판단은 Blender Cycles 로 월드 룩을 흉내 낸 렌더로 했다 (Unity 미실행).
+
+- **wall_ruin_a → "v3" (빌드 없음).** 채도 0.278·파랑 치우침 0.103 이 이전 판(0.212·0.077) +10%·+0.02 를 넘어 예배당 장면에서 파란 새 벽돌로 떴다.
+  굽은 알베도에 후처리만 걸었다 (선형 공간): 채도 25% 덜기(휘도 쪽으로 섞기, `tone_final(sat=0.75)` 과 같은 식) → 감마 0.97 (어두운 쪽만 살짝 올림)
+  → sRGB 휘도 0.62 위를 부드럽게 누름 (`l' = 0.62 + (l−0.62) / (1 + (l−0.62)/0.06)`, 색 비율 유지).
+  결과: UV 채도 0.220, 파랑 0.080, 명도 0.350 (이전 0.372), lum>0.7 0%. 장면 벽 영역 채도·파랑이 이전 판과 같다 (0.324/0.144 ↔ 0.321/0.140).
+  **주의:** 코드(assets_ruins.py)는 그대로라 wall_ruin_a 를 다시 빌드하면 파란 판이 나온다. 다시 빌드하면 위 후처리를 다시 걸거나,
+  칠 끝에 `tone_final(m, sat=0.75)` 을 넣고 확인한다.
+- **grave_slab_a 4회차 → 여전히 "old".** `assets_graves.py` 의 `GRAVE_A_KFIX = True` 분기 (False 면 k7a A2 그대로):
+  - 형태: 폭·깊이가 줄어드는 금 + 갈라진 가는 금 (`crack_tree` → `engrave_tree`, 굵은 금 둘 + 가는 금 셋), 가장자리가 불규칙한 얕은 떨어짐 여섯
+    (`spall_soft` — 윤곽 22점 반지름을 잡음으로 흔든 커터, `spall` 의 곧은 변 다각형 대신), 앞면 칸 없는 잡음 굴곡·잔 알갱이 (coarse 층이라 'hgt' 칠에 안 들어감).
+  - 칠: `GRAVE_A_KFIX_PAINT` (light 0.55 → 0.3, gain 2.3, contrast 0), 위를 보는 면 짙은 얼룩 `paint_grave3(top=…)` (kit.py 새 선택 인자),
+    받침 옆면은 이끼 대신 회갈 올리브 흙물 (mud_h 0.38), 앞면 구름 얼룩을 줄이고 빗물 줄을 짙고 덜 고르게.
+  - 고친 것: 알베도 lum>0.7 0.30% → 0%, p90 H9 +12% → +4%, B3 +11% → +5% (모든 뷰 +5% 안), 장면 game 컷의 흰 윗변이 없어졌다. BAKE miss 0·steep 0.59%.
+  - 못 넘은 것: 장면 game 컷·S3 에서 이전 판(앞면 전체의 침식 골 그물 + 청록 이끼 받침)보다 여전히 옅은 연보라의 매끈한 판으로 읽힌다.
+    알베도 hf 0.013 (이전 0.032, 목표 0.025), 채도 0.154 (k6r 권장 0.17~0.21 아래), p90 R3 −11%·Q5 −14%. 가는 금·얕은 떨어짐은 3 m 안에서만 보인다.
+  - 다음에 한다면: 칠·작은 금으로는 이전 판의 '삭은 돌' 인상을 못 넘는다 (블록 석조 k7b·바위 k8 과 같은 결론). 이전 판처럼 앞면 넓이의 30% 이상을 덮는
+    침식 골(폭 1~3 cm, 고리 없게 끊어진 잡음 등고선)과 그 골에 고인 이끼·때를 형태부터 넣어야 한다.
+- **pebbles_a 다시 (kit_clutter 교체).** `assets_clutter.py` 의 `PEBBLE_KFIX = True` → `pebbles_a_kfix()` (False 면 k9 판):
+  - 형태: `pebble_round_bm` — 납작한 타원체 위 층마다 흔든 고리 점(큰 돌 24점, 작은 돌 19점)의 볼록 껍질. 4~6면 각뿔 대신 깎은 듯한 둥근 덩어리,
+    높이/폭 0.35~0.5, 35% 안팎 묻힘. 원본 잔 결은 칸 없는 잡음 굴곡·잔 알갱이·드문 얕은 패임 (chisel 빼고 금은 얕게).
+  - 칠: gain 0.6 (`PEBBLE_KFIX_GAIN`), light 0.3, 모서리 빛 0.1, 지의류 0.12, 아래 1/3 흙물 (`weather3(mud=0.9, mud_h=0.022)`).
+  - 결과: 알베도 명도 0.291 → 0.224, p95 0.401 → 0.328, 채도 0.084, 파랑 −0.012. 삼각형 168 → 266. BAKE miss 0·steep 0%.
+    들판 렌더 (review_k7/field2.py 와 같은 판) 잡동사니 화소 p90 / 땅 p90: eye +19% → +8.5%, game +12% → +3%, far −2% → −6%.
+    낮은 옆 달빛의 밝은 '종이 피라미드'는 없어졌다. game 시점에서는 땅보다 조금 어두운 젖은 돌로 읽힌다 (평균 −16%).
+
 ### 예전 방식 (v2, 아직 v3 로 바꾸지 않은 묶음)
 
 - `sculpt(body, voxel, STONE_LAYERS(...))` + `paint(...)` + `finish(..., size=1024, extr=0.03)`. `finish` 의 기본 동작은 그대로이고,
@@ -379,7 +433,7 @@ blender -b --python-exit-code 1 -P build.py -- <출력> clutter [이름,이름|a
 
 | 이름 | 무엇 | 만드는 법 (요점) |
 | --- | --- | --- |
-| pebbles_a | 반쯤 묻힌 납작하고 각진 회갈색 돌 7 (큰 것 둘) | 돌마다 둘레 고리 점 + 윗면 점 + 밑 점의 볼록 껍질(`pebble_bm`, 법선은 가운데→바깥으로 직접 맞춤) → 저폴리 = 그대로(땅속 잘라냄), 원본 = `carve(0.0022, ROCK3(0.12, cracks 0.22))`. 돌마다 굽기 무리(`bake_groups`, 원본은 `group_by_nearest`→`split_by`), `finish3(hard=38, flat_hard=3)` + `repad` |
+| pebbles_a | 반쯤 묻힌 둥근 덩어리 회갈색 돌 7 (큰 것 둘) — kfix: `pebble_round_bm`·`pebbles_a_kfix` (위 '검토 반영 (kfix)' 절). 아래는 k9 판 | 돌마다 둘레 고리 점 + 윗면 점 + 밑 점의 볼록 껍질(`pebble_bm`, 법선은 가운데→바깥으로 직접 맞춤) → 저폴리 = 그대로(땅속 잘라냄), 원본 = `carve(0.0022, ROCK3(0.12, cracks 0.22))`. 돌마다 굽기 무리(`bake_groups`, 원본은 `group_by_nearest`→`split_by`), `finish3(hard=38, flat_hard=3)` + `repad` |
 | twigs_a | 마른 잔가지 5 (갈래 2) + 떨어진 껍질 조각 3, 땅에 붙어 누움 | 저폴리 = 4각 관(한 면이 늘 아래 → 지움, 반쯤 묻힘, 굵기 1~2.4 cm), 껍질 = 위로 볼록한 두꺼운 판(밑면 없음). 원본 = **같은 꺾인 길**의 14각 관 + `BARK3(0.045)` 결. 조각마다 굽기 무리 |
 | bones_bits | 부러진 갈비뼈 토막 3, 손가락뼈 4, 부러진 긴 뼈 끝 1, 부스러기 2 (오래되어 흙빛) | `B.bone_tube` 구슬 → `B.bone_high`(부러진 단면 `break_cutters`) → `B.low_of(330)` + `unwrap_smoothed` → `finish3(uv='keep')`. 색 `OLDBONE`(상아색 아님) + 흙물 얼룩 |
 | leaf_litter | 마른 잎·이끼 낀 흙덩이가 땅을 덮은 납작한 얼룩 (지름 0.85 m) | 저폴리 = 둘레가 들쭉날쭉한 원판(가장자리 고리는 z −0.022 로 땅속), 원본 = 흙 바탕(정점 색: 가운데 갈색 흙 → 가장자리 땅 쪽 짙은 회녹색) + 마른 잎 131 장(정점 색, 바랜 갈색·황토·짙은 회갈, 가장자리 잎은 어둡게) + 짙은 올리브 이끼 덩이 + 잔가지 → 원판 하나에 굽는다 (우리 여유 1.3 cm) |
@@ -393,7 +447,7 @@ blender -b --python-exit-code 1 -P build.py -- <출력> clutter [이름,이름|a
 
 | 이름 | 크기 m | 삼각형 | 텍스처 | 텍셀 px/m | 굽기 steep | 알베도 명도 평균 / p90 | albedo / normal / fbx |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| pebbles_a | 0.60 × 0.47 × 0.08 (땅 위 4.5 cm) | 168 | 1024 | 2,281 | 0.05% | 0.291 / 0.381 (*) | 0.12 / 0.89 / 0.03 MB |
+| pebbles_a (kfix) | 0.61 × 0.48 × 0.10 (땅 위 7 cm) | 266 | 1024 | 1,967 | 0% | 0.224 / 0.312 | 0.14 / 0.99 / 0.03 MB |
 | twigs_a | 0.71 × 0.53 × 0.03 | 286 | 1024 | 1,712 | 0.57% | 0.297 / 0.372 | 0.09 / 0.66 / 0.03 MB |
 | bones_bits | 0.44 × 0.45 × 0.04 | 360 | 1024 | 2,753 | 1.02% | 0.339 / 0.425 | 0.07 / 0.55 / 0.03 MB |
 | leaf_litter | 0.85 × 0.83 × 0.03 | 198 | 1024 | 1,174 | 0.58% | 0.265 / 0.341 (이끼 0.184, hue 99°) | 0.09 / 0.69 / 0.03 MB |
@@ -401,7 +455,7 @@ blender -b --python-exit-code 1 -P build.py -- <출력> clutter [이름,이름|a
 | mushrooms_glow | 0.25 × 0.19 × 0.19 | 363 (Glow 70) | 512 | 1,910 | 0% | 0.376 / 0.451 | 0.04 / 0.18 / 0.03 MB |
 
 합계 약 4.5 MB. 굽기는 모두 BAKE miss 0. twigs_a 는 `WARN rim_soft` (가는 관의 좁은 섬이라 섬 경계 띠가 대부분 — 섬 안쪽 steep 은 2% 아래).
-(*) pebbles_a 알베도는 빌드 2 (gain 1.45, 명도 0.333 / p90 0.436) 를 선형 1.1/1.45 배로 고쳐 저장했다 — 코드는 gain 1.1 (gain 은 칠의 마지막 곱이라 같다).
+(*) (k9 판, kfix 전 — 명도 0.291 / p90 0.381, 삼각형 168) pebbles_a 알베도는 빌드 2 (gain 1.45, 명도 0.333 / p90 0.436) 를 선형 1.1/1.45 배로 고쳐 저장했다 — 코드는 gain 1.1 (gain 은 칠의 마지막 곱이라 같다).
 앞빛 2 m 에서 돌이 땅(p90 0.30)보다 훨씬 밝은 조각(p90 0.44)으로 떴기 때문. 다시 빌드하면 코드 값으로 같은 결과가 나온다.
 
 확인 렌더 (`_field_cmp.png`, 52 × 74 m 둔덕 + 굽은 길 + 고목·바위·묘비, 잡동사니 1,000 여 개 — 덤불 106, 얼룩 454, 잔가지 220, 자갈 131, 버섯 48, 뼈 15):

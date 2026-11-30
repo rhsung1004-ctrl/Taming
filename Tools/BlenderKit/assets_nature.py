@@ -972,14 +972,18 @@ ROCK8_NECK = ((1.3, 0.88, 0.0), 0.55, 0.45)                                   # 
 # b2 (b1 뒤): 위 밝힘 light 0.25 → 0.65 · 면 색 차이 facet_var 0.5 → 0.2 · 틈 그늘 cavity 0.8 → 0.45 · 칠 AO 0.28 → 0.2
 #   (b1: 앞빛 F3 +12% 인데 뒤 그늘 R3 −12% — 납작한 큰 면이라 빛·그늘 차이가 이전 판보다 크다. 그늘을 칠로 한 번 더 어둡게 하지 않는다),
 #   paint3 이끼 moss_p 0.8 → 0.25 + weather3 이끼 0.6 → 0.75 (짙은 최종 색으로만), gain 1.42 → 1.40
-ROCK8 = dict(light=0.65, contrast=0.28, gain=1.40, moss=0.75, moss_top=0.0, moss_p=0.25, moss_patch=1.4, wall_big=42.0, wall_fine=40.0,
-             tilt=10.0, stains=0.9, mottle=0.5, facet_var=0.2, cavity=0.45, ao=0.2)
+# b3 (b2 뒤): 장면에서 창백·매끈(플라스틱)하게 읽혔다 → 면 색 차이 facet_var 0.35, weather3 물때 얼룩 색을 바위보다 어둡게
+#   (b2 까지의 mottle_color (0.15, 0.148, 0.135) 는 바위 알베도(선형 0.09)보다 밝아 얼룩을 올릴수록 바랬다), gain 1.42
+ROCK8 = dict(light=0.65, contrast=0.28, gain=1.42, moss=0.75, moss_top=0.0, moss_p=0.25, moss_patch=1.4, wall_big=42.0, wall_fine=40.0,
+             tilt=10.0, stains=0.9, mottle=0.4, mottle_color=(0.07, 0.067, 0.072), facet_var=0.35, cavity=0.45, ao=0.2)
 ROCK8_TONE = dict(sat=0.85, gain=1.0)
-ROCK8_SIDE = dict(axis=(0.2, 1.0, 0.0), amount=0.06)   # k8 b2: side_tint (앞 −y 면 −6% · 뒤 +y 면 +6%). None 이면 끔
+ROCK8_SIDE = dict(axis=(0.8, 0.6, 0.0), amount=0.12)   # k8: side_tint (b2 (0.2, 1, 0)·0.06 → b3 방위 37°·0.12: 뒤 그늘 R3 쪽 면만). None 이면 끔
 ROCK8_MOSS = (0.014, 0.022, 0.0075)      # 최종 알베도(선형) 짙은 올리브 (b1 (0.014, 0.026, 0.009): 바위 색과 섞인 화소가 hue 132·명도 0.224)
-ROCK8_FINE = dict(relief=1.0, rel_scale=10.0, rel_e=2.0, rel_steps=4, rel_d=0.012, rel_cover=0.85, grain2=0.8,
-                  cracks=1.0, crack_scale=1.8, crack_e=5.0, crack_w=0.022, crack_d=0.015, crack_cover=0.55,
-                  crack_color=(0.3, 0.29, 0.33), crack_dark=0.85, facet_scale=2.5, tone=0.35, rel_dark=0.3)
+# b3: 결 턱을 크게·깊게 (rel_scale 10 → 7, rel_d 0.012 → 0.028, 단 5, grain2 2.2, tone 0.5, rel_dark 0.5) + 금 덮임 0.55 → 0.68
+#   (b2 알베도 hf 0.024 — 이전 0.058 의 절반 아래, 큰 면이 매끈하게 읽혔다)
+ROCK8_FINE = dict(relief=1.0, rel_scale=7.0, rel_e=2.0, rel_steps=5, rel_d=0.028, rel_cover=0.85, grain2=2.2,
+                  cracks=1.0, crack_scale=1.8, crack_e=5.0, crack_w=0.022, crack_d=0.015, crack_cover=0.68,
+                  crack_color=(0.3, 0.29, 0.33), crack_dark=0.85, facet_scale=2.5, tone=0.5, rel_dark=0.5)
 
 
 def rock_b():
@@ -1051,7 +1055,7 @@ def rock_b():
     weather3(m, 2.3, k=k_, rain=0.55, rain_h=0.9, rain_color=(0.55, 0.52, 0.47), rain_cover=0.45, rain_w=7.0,
              mud=0.55, mud_h=0.35, mud_color=(0.075, 0.068, 0.056), moss=ROCK8['moss'], moss_h=0.32, moss_top=ROCK8['moss_top'],
              moss_color=ROCK8_MOSS, groove=0.4, groove_d=0.04, groove_color=(0.5, 0.46, 0.42), mottle=ROCK8['mottle'],
-             mottle_color=(0.15, 0.148, 0.135), mottle_scale=0.9)
+             mottle_color=ROCK8.get('mottle_color', (0.15, 0.148, 0.135)), mottle_scale=0.9)
     set_mat(o, m)
     print("LOW rock_b", tri_count(low))
     cards = Cards()
@@ -2165,14 +2169,18 @@ def hang_moss_on(tree, cards, rng, n, depths=(1, 2), r_min=0.03, length=(0.35, 1
 # k8 고목 3회차 값 (pv 미리보기 patch 로 바꿔 볼 수 있게 상수로)
 MOSS_BARK8 = (0.1, 0.105, 0.08)          # 회올리브 (MOSS_DEAD (0.12, 0.12, 0.07) 보다 덜 노랗다)
 BARK8_FINE = [dict(k=1.0, plates=1.0, plate_scale=9.0, plate_e=2.8, plate_w=0.15, plate_d=0.007, plate_break=0.35, plate_floor=0.5,
-                   cross=0.0, dark=0.75, dark_color=(0.42, 0.41, 0.42), cover_scale=1.2, bright=1.6, streak=1.0, streak_scale=34.0,
-                   streak_e=9.0, ridge=1.2, on_ridge=0.8),
+                   cross=0.0, dark=0.75, dark_color=(0.42, 0.41, 0.42), cover_scale=1.2, bright=1.6, streak=0.5, streak_scale=34.0,
+                   streak_e=9.0, ridge=1.2, on_ridge=0.8, lip=1.0, lip_w=0.5, lip_color=(1.32, 1.3, 1.34)),
               dict(k=1.0, plates=1.0, plate_scale=26.0, plate_e=2.2, plate_w=0.16, plate_d=0.004, plate_break=0.5, plate_floor=0.4,
                    cross=1.0, cross_scale=6.5, cross_e=0.3, cross_w=0.05, cross_d=0.0035, cross_cover=0.55,
-                   dark=0.7, dark_color=(0.42, 0.41, 0.42), cover_scale=1.6, bright=0.8, on_ridge=0.8)]
+                   dark=0.7, dark_color=(0.42, 0.41, 0.42), cover_scale=1.6, bright=0.8, on_ridge=0.8, lip=0.8, lip_w=0.6,
+                   lip_color=(1.32, 1.3, 1.34)),
+              dict(k=1.0, plates=0.0, cross=0.0, dark=0.0, streak=1.0, streak_scale=75.0, streak_e=5.0)]
 # k8 b2: 범프 깊이 절반 안팎 + 큰 골 속 범프 줄임(on_ridge) — b1 steep 3.74%·BACKFIX 3% (골 벽 55도 + 잔결 범프 → 70도 넘음).
 #   대신 색(dark·bright)으로 잔결을 싣고, 덮임 바닥(plate_floor)을 올려 줄기 전체에 고르게 (b1 은 한쪽만 잔결이 보였다)
-BARK8_TONE = dict(sat=0.75, gain=1.18)   # b1 sat 0.88: 채도 0.119 (기준 0.117) → 0.75
+# k8 b3: b2 알베도는 넓고 흐린 세로 띠(streak 34)뿐이라 3 m 에서 이전 판(밝은 잔 능선 그물)보다 흐렸다 →
+#   판 테두리 입술 밝게(lip, 색만) + 셋째 층 = 잔 붓결(streak 75, 가지 방향 5 배, 색만) · 넓은 띠는 절반. 범프는 b2 그대로 (steep 2% 안)
+BARK8_TONE = dict(sat=0.75, gain=1.24)   # b1 sat 0.88: 채도 0.119 (기준 0.117) → 0.75 / b2 gain 1.18: F1 −12.7% → 1.24
 BARK8_TW_GAIN = 1.2
 BARK8_BURY_K = 0.6
 BARK8_REACH = 0.14

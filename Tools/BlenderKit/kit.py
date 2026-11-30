@@ -2801,13 +2801,15 @@ def face_mottle(mat, face=(0, 1, 0), amount=0.5, color=(0.05, 0.045, 0.055), sca
     nt.links.new(col, bsdf.inputs['Base Color'])
     return mat
 
-def paint_grave3(name, h, k=1.0, pal=None, weather=None, mottle=None, moss_final=None, gain_k=1.0, back=None, **kw):
+def paint_grave3(name, h, k=1.0, pal=None, weather=None, mottle=None, moss_final=None, gain_k=1.0, back=None, top=None, **kw):
     """(k7a) 묘비·석물 칠: GRAVE3_PAINT 로 paint3 → GRAVE3_MOTTLE 얼룩 둘 → GRAVE3_WEATHER 로 weather3 → 무늬를 옮긴 빗물 한 번 더.
     h: 물체 높이(m), k: 무늬 크기 배율, pal: 색 묶음 (기본 GRAVE3_PAL), weather: weather3 값 바꾸기 (rain_h 는 h 에 곱하는 비율),
     mottle: GRAVE3_MOTTLE 값 바꾸기 (넓은 면이 고른 한 톤이면 새로 다듬은 돌로 읽힌다. back_rain: 첫 빗물의 '흐르는 윗변' 잡음이
     판 앞뒤에서 거의 같아 한쪽 면이 비는 것을 막는다), moss_final: paint3 이끼의 최종 색 (선형, 기본 GRAVE3_MOSS),
     gain_k: GRAVE3_PAINT gain 배율 (이전 판이 옅은 돌·어두운 돌이던 소품을 이전 밝기에 맞춘다)
     back: (k7a A2) face_mottle 값 (dict, GRAVE3_BACK 에 덮어씀) — 뒷면 같은 한 방향 면만 더 낡게. amount 0 이면 끔
+    top: (kfix, 선택) 둘째 face_mottle 값 (dict, 기본 face=(0,0,1)) — 위를 보는 면(둥근 윗변·어깨·받침 윗면)을 짙은 얼룩으로 눌러
+      달빛 아래 흰 서리·흰 윗변(lum>0.7, H9·Q5·B3 p90)을 막는다. 이끼·흙물 앞에 얹는다. None 이면 예전과 같다
     원본은 carve(…, store='hgt') + drip_attr 를 거친 것이어야 한다 (hcav·dtop)"""
     a = dict(GRAVE3_PAINT)
     a['gain'] = a['gain'] * gain_k
@@ -2832,6 +2834,10 @@ def paint_grave3(name, h, k=1.0, pal=None, weather=None, mottle=None, moss_final
         bk.update(back)
     if bk.get('amount', 0) > 0:          # 뒷면 얼룩은 이끼·흙물 앞에 (이끼를 덮지 않게)
         face_mottle(m, k=k, **bk)
+    if top:                              # (kfix) 위를 보는 면 얼룩도 이끼·흙물 앞에
+        tp = dict(face=(0, 0, 1))
+        tp.update(top)
+        face_mottle(m, k=k, **tp)
     weather3(m, h, k=k, **w)
     if mt['back_rain'] > 0:
         weather3(m, h, k=k * 0.77, rain=mt['back_rain'], rain_h=w['rain_h'] * 0.8, rain_color=w['rain_color'], rain_cover=0.55,
@@ -2927,7 +2933,8 @@ def bark_fine(mat, k=1.0, attr='gdir', plates=1.0, plate_scale=26.0, plate_e=2.4
               cross=1.0, cross_scale=9.0, cross_e=0.3, cross_w=0.035, cross_d=0.005, cross_cover=0.55,
               dark=0.6, dark_color=(0.42, 0.4, 0.45), cover_scale=1.6, bright=0.0, bright_color=(1.25, 1.22, 1.28),
               plate_break=0.4, plate_floor=0.0, streak=0.0, streak_scale=22.0, streak_e=8.0, ridge=0.0, ridge_attr='hgt',
-              ridge_lo=-0.012, ridge_hi=0.002, on_ridge=0.0, on_lo=-0.010, on_hi=-0.002):
+              ridge_lo=-0.012, ridge_hi=0.002, on_ridge=0.0, on_lo=-0.010, on_hi=-0.002, lip=0.0, lip_w=1.0,
+              lip_color=(1.5, 1.47, 1.52)):
     """(k8) 껍질 둘째 옥타브: paint3 로 만든 나무 재질에 2~5 cm 작은 판(가지 방향으로 조금 긴 칸의 가는 골)과
     가로 잔금(가지에 거의 수직으로 굽이치는 짧은 금, cross_cover 비율만)을 노멀(Bump)과 색(골을 곱하기로 어둡게)에 더한다.
     가지 방향은 원본 정점 속성 attr (store_guide_dir). k6r: 'k6 는 굵은 세로 띠만 있고 부드럽다 — 3 m 에서 이전 판이 더 또렷'.
@@ -2941,7 +2948,9 @@ def bark_fine(mat, k=1.0, attr='gdir', plates=1.0, plate_scale=26.0, plate_e=2.4
     ridge: 조각 층 깊이 속성 ridge_attr 가 높은 곳(껍질판 위)을 밝게, 낮은 곳(골)을 어둡게 (ridge_lo~ridge_hi m) — 판 구조가 색에도 읽히게
     on_ridge (k8 3회차): 잔결 범프(노멀)를 큰 껍질 골 속(ridge_attr 가 on_lo m 아래)에서 1 - on_ridge 배로 줄인다 (on_lo~on_hi 사이는 이어서).
       큰 골 벽(55도 안팎)에 잔결 범프가 겹치면 굽은 법선이 70도를 넘어 steep·뒷면 덩어리가 된다 (b1 고목 steep 3.74%, BACKFIX 3%).
-      색(골 어둡게)은 그대로 둔다. 0 이면 끔"""
+      색(골 어둡게)은 그대로 둔다. 0 이면 끔
+    lip (k8 3회차): 작은 판 골 바로 바깥 띠(판 테두리 입술)를 lip_color 를 곱해 밝게 — 이전 판(kit_out) 껍질 알베도의 '밝은 능선 선 그물'.
+      범프 없이 색만이라 steep 에 들지 않고, 그늘·먼 거리에서도 판 구조가 읽힌다. lip_w: 띠 폭(plate_w 배율). 0 이면 끔"""
     nt = mat.node_tree
     bsdf = nt.nodes["Principled BSDF"]
     col = bsdf.inputs['Base Color'].links[0].from_socket
@@ -2962,10 +2971,19 @@ def bark_fine(mat, k=1.0, attr='gdir', plates=1.0, plate_scale=26.0, plate_e=2.4
         nt.links.new(Qw, ve.inputs['Vector'])
         g = _maprange(nt, ve.outputs['Distance'], plate_w, 0.0)                 # 1 = 골 가운데
         pc = _maprange(nt, _noise(nt, Pk, cover_scale, 2, 0.5), 0.38, 0.52, plate_floor, 1.0)   # 판이 또렷한 곳·흐린 곳
+        pb = None
         if plate_break > 0:
             bth = 0.5 - (0.5 - plate_break) * 0.3
             pb = _maprange(nt, _noise(nt, Qw, plate_scale * 0.8, 2, 0.5), bth - 0.04, bth + 0.04)
             g = _mul(nt, g, pb)
+        if lip > 0:
+            dd = ve.outputs['Distance']
+            band = _mul(nt, _maprange(nt, dd, plate_w * 0.9, plate_w * (1.0 + 0.4 * lip_w)),
+                        _maprange(nt, dd, plate_w * (1.0 + 0.6 * lip_w), plate_w * (1.0 + 1.6 * lip_w), 1.0, 0.0))
+            lm = _mul(nt, _mul(nt, band, pc), lip)
+            if pb is not None:
+                lm = _mul(nt, lm, pb)
+            col = _mix(nt, 'MULTIPLY', lm, col, W(lip_color))
         g = _mul(nt, _mul(nt, g, pc), plates)
         hgt = _mul(nt, g, -plate_d)
         dm = g

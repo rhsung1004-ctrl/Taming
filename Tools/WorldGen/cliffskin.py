@@ -69,6 +69,10 @@ SKIN_SIDE_STEP = 0.3         # w7: 옆 열(1.25 m)로 갈 때 요철 d 가 바�
 SKIN_OVERHANG = 0.2          # w7: 위로 한 행(1 m) 갈 때 덮개가 앞으로 더 나올 수 있는 양 (m). 처마·켜·덩이가 겹쳐 4 m 넘게 튀어나온 처마 밑이
                              # 달빛을 못 받아 긴 검은 틈(칼자국)·둥근 검은 구멍(벌집)으로 보였다 → 처마 밑은 비스듬한 면이 된다 (턱 윗면은 그대로).
                              # 0.5 시험: 눈높이 렌더 차이는 거의 없고 처마 밑 파임(턱 위 정점 d > 1 m)이 148 → 1,038 로 늘어 0.2 로 둔다
+SKIN_DIMPLE = (0.2, (1, 2, 3), 2)    # w7: 닫힌 움푹 파임(벌집) 메우기 — 요철(Td − T)이 좌우 k 열 둘 다보다, 위아래 k 행 둘 다보다 이 값(m) 넘게 깊으면 그만큼 앞으로 (k, 횟수).
+                             # 사방이 튀어나온 덩이·켜에 둘러싸여 들어간 덩이(4~5 m, 깊이 0.4~1 m)를 벌집의 원인으로 보고 넣었다 (0.35 m 넘는 닫힌 파임 8,070 → 819).
+                             # 한쪽으로 트인 홈(절리·켜 밑동)과 처마 밑은 '닫힌' 파임이 아니라 그대로 둔다.
+                             # 다만 비스듬히 본 렌더의 벌집은 거의 그대로였다 — 덩이 면 기울기(SKIN_FACET)의 둥근 혹이 낮은 달빛에 지는 그늘로 본다 (README 'w7')
 SKIN_UV_WARP = 0.7           # u 를 흔드는 양 (m, 21 m 무늬. 세로 반복 무늬가 격자로 줄 서지 않게)
 SKIN_SEAM_BLEND = 60.0       # 둘레 이음매(열 0 = 마지막 열) 앞 이 길이(m)에서 노이즈를 처음 값으로 섞는다
 SKIN_CHUNK = (64, 48)        # 조각 크기 (열 수, 행 수) = 약 80 m × 48 m
@@ -218,6 +222,21 @@ def _enclosed(q, geo, nmax):
         if r not in bad and size[r] <= nmax:
             out[a0:a1, b] = True
     return out
+
+
+def _dimple(td, used, ks):
+    """w7: 닫힌 파임 깊이 (td 가 좌우 k 칸 둘 다, 위아래 k 칸 둘 다보다 깊은 양의 작은 쪽, k 중 최대). 이웃이 덮개 밖이면 0"""
+    A = np.where(used, td, np.nan)
+    best = np.zeros(td.shape, np.float64)
+    for k in ks:
+        P = np.pad(A, k, mode="constant", constant_values=np.nan)
+        L, R = P[0:-2 * k, k:-k], P[2 * k:, k:-k]
+        Dn, Up = P[k:-k, 0:-2 * k], P[k:-k, 2 * k:]
+        ok = ~(np.isnan(L) | np.isnan(R) | np.isnan(Dn) | np.isnan(Up))
+        with np.errstate(invalid="ignore"):
+            v = np.minimum(td - np.fmax(L, R), td - np.fmax(Dn, Up))
+        best = np.maximum(best, np.where(ok, v, 0.0))
+    return np.where(used, best, 0.0)
 
 
 def _side_limit(d, used, L):
@@ -524,6 +543,10 @@ def displace(G, q_ok, step, B, hard, tilt, foot_y, BEDS):
         d[:, j] = np.where(both & ~edge[:, j], np.minimum(d[:, j], lim), d[:, j])
     d = _side_limit(d, used, Ls)
     Td = T - d
+    # w7: 닫힌 움푹 파임(벌집) 메우기 — 안쪽 정점만 (가장자리·발치는 일부러 묻는다). 앞으로만 옮기므로 지형이 비쳐 나오지 않는다
+    inner = used & ~edge & (dfoot >= SKIN_FOOT_DIP)
+    for _ in range(SKIN_DIMPLE[2]):         # 요철(Td − T)로 잰다: 지형 면이 기울어 있어도 들어간 덩이·켜를 찾는다
+        Td = Td - np.where(inner, np.maximum(_dimple(Td - T, used, SKIN_DIMPLE[1]) - SKIN_DIMPLE[0], 0.0), 0.0)
     # 칸 사이로 땅이 비쳐 나오지 않게 (가장자리 정점은 일부러 묻는다)
     ts = G["tsafe"]
     if step > 1:

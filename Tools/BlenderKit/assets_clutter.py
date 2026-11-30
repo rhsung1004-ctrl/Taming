@@ -290,8 +290,46 @@ def pebble_bm(rng, sx, sy, sz):
     return bm
 
 
+def pebble_round_bm(rng, sx, sy, sz):
+    """(kfix) 둥근 덩어리 자갈: 납작한 타원체 위 층마다 고리 점(잡음으로 흔듦)의 볼록 껍질 → 깎은 듯한 면 16~30개.
+    pebble_bm(고리 + 윗점 몇 개)은 4~6면 각뿔이라 낮은 옆 달빛에서 밝은 '종이 피라미드'로 떴다 (kr3)"""
+    pts = []
+    a0 = rng.uniform(0, 6.28)
+    # (높이 비율, 고리 점 수): 아래는 땅속이라 성기게, 위는 촘촘하게 (보이는 면을 잘게 깎는다)
+    # 점 수는 삼각형 예산으로 정했다 (지형 detail 은 수천 번 그린다: 이전 판 168 → 250 안팎, 보이는 면은 돌마다 12 개 이상)
+    rings = ((-0.7, 4), (-0.15, 6), (0.35, 6), (0.72, 5), (0.93, 2)) if sx >= 0.05 else ((-0.6, 3), (-0.1, 5), (0.4, 5), (0.8, 3))
+    for zf, n in rings:
+        r0 = math.sqrt(max(0.05, 1.0 - zf * zf)) * (1.0 if zf < 0.9 else 1.25)
+        sh = rng.uniform(0, 6.28)
+        for i in range(n):
+            a = a0 + sh + 2 * math.pi * (i + rng.uniform(-0.22, 0.22)) / n
+            k = r0 * rng.uniform(0.86, 1.04)
+            pts.append(Vector((math.cos(a) * sx * k, math.sin(a) * sy * k, sz * (zf + rng.uniform(-0.06, 0.06)))))
+    pts.append(Vector((rng.uniform(-0.15, 0.15) * sx, rng.uniform(-0.15, 0.15) * sy, sz * rng.uniform(0.97, 1.03))))
+    bm = bmesh.new()
+    vs = [bm.verts.new(p) for p in pts]
+    r = bmesh.ops.convex_hull(bm, input=vs)
+    inner = [g for g in r.get('geom_interior', []) if isinstance(g, bmesh.types.BMVert)]
+    if inner:
+        bmesh.ops.delete(bm, geom=inner, context='VERTS')
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    cen = sum((v.co for v in bm.verts), Vector()) / max(1, len(bm.verts))
+    for f in bm.faces:
+        f.normal_update()
+        if (f.calc_center_median() - cen).dot(f.normal) < 0:
+            f.normal_flip()
+    return bm
+
+
+# kfix (2026-11-30, kr3): 둥근 덩어리 + 35% 안팎만 묻힘 + 어둡게 (알베도 평균 0.29 → 0.22, p95 0.32 이하, 아래 1/3 흙빛) +
+#   잔 알갱이·패임을 노멀에. False 면 k9 판 그대로
+PEBBLE_KFIX = True
+
+
 def pebbles_a():
     """반쯤 묻힌 작은 돌 7개: 납작하고 각진 회갈색 돌 (큰 것 둘, 작은 것 다섯). 비탈·바위 둘레·길가"""
+    if PEBBLE_KFIX:
+        return pebbles_a_kfix()
     rng = random.Random(9101)
     # (x, y, 길이, 너비비, 두께비, 묻힘) — 0.6 m 안에 큰 것 둘, 작은 것 다섯
     spec = [(-0.12, 0.04, 0.24, 0.72, 0.48, 0.36), (0.14, -0.08, 0.18, 0.8, 0.52, 0.34), (0.03, 0.18, 0.13, 0.7, 0.55, 0.32),
@@ -332,6 +370,60 @@ def pebbles_a():
     lod0 = finish3("pebbles_a", hg, [low], size=1024, cage=0.004, cage_reach=0.05, hard=38, lod1=None, lod2=None, flat_hard=3,
                    bake_groups=[[h] for h in hg])
     return repad("pebbles_a", lod0)
+
+
+def pebbles_a_kfix():
+    """(kfix) 반쯤 묻힌 작은 돌 7개 — 둥글게 깎은 덩어리 (면 16개 이상), 높이/폭 0.35~0.5, 35% 안팎 묻힘, 어두운 회갈.
+    돌마다 밝기 ±(piece_val), 아래 1/3 흙물(≈ sRGB 0.13), 이끼·지의류 10% 안팎. 노멀에 잔 알갱이·얕은 패임"""
+    rng = random.Random(9101)
+    # (x, y, 길이, 너비비, 두께비, 묻힘 비율)
+    spec = [(-0.12, 0.04, 0.24, 0.74, 0.46, 0.36), (0.14, -0.08, 0.18, 0.8, 0.5, 0.34), (0.03, 0.18, 0.13, 0.72, 0.52, 0.34),
+            (-0.23, -0.15, 0.11, 0.76, 0.55, 0.32), (0.26, 0.13, 0.09, 0.7, 0.56, 0.32), (0.06, -0.22, 0.08, 0.8, 0.55, 0.3),
+            (-0.28, 0.18, 0.07, 0.8, 0.58, 0.3)]
+    lows, highs = [], []
+    for i, (x, y, L, wr, tr, bury) in enumerate(spec):
+        sx, sy, sz = L / 2, L / 2 * wr, L / 2 * tr
+        bm = pebble_round_bm(rng, sx, sy, sz)
+        # 묻힘: 몸 높이 2·sz 의 bury 비율이 땅속 (가운데 z = sz·(1 - 2·bury))
+        M = Matrix.Translation((x, y, sz * (1.0 - 2.0 * bury))) @ Euler((R(rng.uniform(-8, 8)), R(rng.uniform(-8, 8)), rng.uniform(0, 6.28)), 'XYZ').to_matrix().to_4x4()
+        bm.transform(M)
+        o = obj(bm, "peb%d" % i)
+        highs.append(copy(o))
+        lows.append(set_group(o, i))
+    low = join(lows)
+    cut_below(low)
+    for p in low.data.polygons:
+        p.use_smooth = True
+    report("pebbles_a(low)", low)
+    srcs = [copy(h) for h in highs]
+    high = join(highs)
+    # 잔 결: 칸 없는 잡음 굴곡 + 잔 알갱이 + 드문 얕은 패임 (보로노이 칸 끌 자국 chisel 은 빼고, 금은 얕게)
+    co = []
+    fi = [{'t': 'lumps', 'scale': 30.0, 'amp': 0.0012, 'detail': 3.0},
+          {'t': 'lumps', 'scale': 90.0, 'amp': 0.0004, 'detail': 2.0},
+          {'t': 'grain', 'scale': 260.0, 'amp': 0.00022},
+          {'t': 'pits', 'scale': 70.0, 'depth': 0.0006, 'cover': 0.35},
+          {'t': 'cracks', 'scale': 12.0, 'width': 0.02, 'depth': 0.0012, 'warp': 0.1, 'cover': 0.15, 'cover_scale': 6.0}]
+    carve(high, 0.0022, co, fi, seed=91, snap=True, pieces=True, edges=True, store='hgt')
+    m = paint3("pebbles_src", PEBBLE, h=0.09, k=0.14, moss=0.2, moss_color=MOSS_DARK, moss_patch=3.0, moss_low=0.0,
+               dirt=0.3, dirt_h=0.012, edge=0.1, edge_mode='attr', edge_w=0.003, edge_gain=0.9, edge_break=0.5,
+               piece_var=0.3, piece_val=0.2, cavity=0.85, ao=0.05, stains=0.35, lichen=0.12, lichen_color=(0.3, 0.29, 0.24),
+               lichen_scale=40.0, strokes=0.25, speckle=0.45, grit=0.4, contrast=0.12, gain=PEBBLE_KFIX_GAIN, hue_var=0.05,
+               shadow=SHADOW_EARTH, splash=0.0, light=0.3, facet_var=0.1, facet_hue=0.0, tooling=0.0, streaks=0.0,
+               hcav=0.6, hcav_d=0.001)
+    # 아래 1/3: 땅에서 묻어 오른 흙 (MIX, 위 경계는 잡음으로 흔들림)
+    weather3(m, 0.09, k=0.14, mud=0.9, mud_h=0.022, mud_color=(0.017, 0.015, 0.012))
+    set_mat(high, m)
+    group_by_nearest(high, srcs)
+    for o_ in srcs:
+        delete(o_)
+    hg = split_by(high, len(spec))
+    lod0 = finish3("pebbles_a", hg, [low], size=1024, cage=0.004, cage_reach=0.05, hard=38, lod1=None, lod2=None, flat_hard=3,
+                   bake_groups=[[h] for h in hg])
+    return repad("pebbles_a", lod0)
+
+
+PEBBLE_KFIX_GAIN = 0.6
 
 
 # ═════════════════════════ 2. 마른 잔가지·껍질 조각 ═════════════════════════
