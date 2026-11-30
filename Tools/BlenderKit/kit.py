@@ -3141,6 +3141,20 @@ def repair_backfaces(img_a, img_n, z_seed=0.0, z_grow=0.4, grow=8, max_px=4000):
         img.pixels.foreach_set(a.ravel())
     return nb, int(keep.sum())
 
+def side_tint(mat, axis=(0.0, 1.0, 0.0), amount=0.04):
+    """(k8 3회차) 물체 공간 법선이 axis 쪽인 면은 (1 + amount) 배, 반대쪽 면은 (1 - amount) 배로 밝기를 아주 조금 기울인다
+    (넓은 기울기라 무늬가 생기지 않는다. 한쪽은 볕에 바래고 반대쪽은 젖어 어두운 바위). 형태 탓에 한쪽 면이 앞빛·역광에서
+    이전 판보다 밝게 뜨고 반대쪽 그늘면은 어두울 때 (b1 바위: 앞면 F3 +12% B3 +15%, 뒷면 그늘 R3 −12%) 둘을 맞추는 데 쓴다"""
+    nt = mat.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    col = bsdf.inputs['Base Color'].links[0].from_socket
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    ax = Vector(axis).normalized()
+    d = _vmath(nt, 'DOT_PRODUCT', tc.outputs['Normal'], tuple(ax))
+    col = _vscale(nt, col, _maprange(nt, d, -1.0, 1.0, 1.0 - amount, 1.0 + amount))
+    nt.links.new(col, bsdf.inputs['Base Color'])
+    return mat
+
 def tone_final(mat, sat=1.0, gain=1.0):
     """(k8) 재질 마지막 색에 채도 배율(sat < 1 = 회색 쪽으로, 명도는 그대로)과 밝기 배율(gain)을 건다.
     덧칠(weather3·bark_fine·rock_fine) 뒤의 최종 알베도를 이전 판 채도 +10% 안으로 맞추는 마지막 손잡이 (paint3 의 contrast·gain 을

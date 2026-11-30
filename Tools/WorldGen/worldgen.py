@@ -105,6 +105,11 @@ GP_SCALE = 7.0               # 얼룩 무늬 크기 (m. fbm 진동수 1/GP_SCALE
 GP_COVER = (0.12, 0.34)      # 걸을 땅에서 얼룩이 차지하는 넓이 (옅은 곳 ~ 짙은 곳, 45 m 무늬로 오르내린다)
 GP_GRASS = 0.85              # 얼룩 안 풀(grass_a·b·fern_a) 줄이는 비율 (grass_dead·weeds 는 반쯤)
 GP_PAINT = 0.8               # 얼룩 지형 칠 세기
+# w7: 그리는 물체 예산 (검토 wr3 7번: 최악 1,983 / 2,000. 검은 숲을 184 m 밖에서 보면 가시덤불 477 개가 200 m 안팎에서 그려졌다).
+# 숲(W.forest > 0.5) 속 가시덤불(지형 나무)을 위치 해시로 이 비율만큼 뺀다. 난수를 쓰지 않아 다른 배치·순서는 그대로다.
+# 뺀 자리는 마른 덤불(지형 detail, 70 m 안에서만 그린다) 덩이로 채운다 (숲 속 눈앞은 그대로 빽빽하게, 멀리 그리는 물체만 준다)
+THIN_BRAMBLE = 0.4
+THIN_SCENE_MARGIN = 6.0      # 장면(W.scenes) 반지름 + 이만큼 안의 가시덤불은 빼지 않는다
 CLUTTER_ROCK = ("rock_", "cliff_", "rubble", "standing_stone", "boulder")
 CLUTTER_RUIN = ("wall_ruin", "stone_wall_low", "pillar", "arch_ruin", "stair_ruin", "crypt", "cathedral", "watchtower",
                 "gate_great", "well", "mausoleum", "shrine", "obelisk", "statue", "altar")
@@ -5429,6 +5434,11 @@ def clutter_density(W, P, d, dry, clear):
         out["twigs_a"] = np.maximum(out["twigs_a"], gp * (0.6 * li + 0.2 * st + 0.25 * bo) * v)
         out["bones_bits"] = np.maximum(out["bones_bits"], gp * (0.75 * bo + 0.08 * st) * v)
         out["shrub_dry"] = np.maximum(out["shrub_dry"], (rim * 0.7 + gp * 0.12) * (0.5 + 0.5 * clump) * (1 - 0.5 * W.forest))
+    th = getattr(W, "thinned", None)
+    if th:                                   # w7: 솎아 낸 가시덤불 자리 → 마른 덤불·잔가지 덩이 (반지름 약 3 m)
+        tn = _near_map(shape, th, 0.8, 2.6)
+        out["shrub_dry"] = np.maximum(out["shrub_dry"], 0.85 * tn)
+        out["twigs_a"] = np.maximum(out["twigs_a"], 0.5 * tn)
     for name, _, _, _, mslope in active:
         flat = 1 - ss(sl, math.tan(math.radians(mslope)) * 0.8, math.tan(math.radians(mslope)) * 1.1)
         d[name] = np.clip(out[name] * flat * keep * dry * clear, 0, 1).astype(np.float32)
@@ -5796,6 +5806,38 @@ def drop_objects(P, drop):
     return by
 
 
+def _hash01(x, z):
+    """w7: 위치 → 0~1 (난수 상태를 쓰지 않는 결정적 해시, 0.01 m 단위)"""
+    h = (int(round(x * 100)) * 73856093) ^ (int(round(z * 100)) * 19349663)
+    return ((h * 2654435761) & 0xffffffff) / 4294967296.0
+
+
+def thin_forest_brambles(W, P):
+    """w7: 숲 속 가시덤불을 THIN_BRAMBLE 비율만큼 뺀다 (그리는 물체 예산). 뺀 자리는 W.thinned (x, z, r) → clutter_density 가 마른 덤불 덩이로"""
+    W.thinned = []
+    if "bramble" not in P.protos:
+        return
+    bi = P.protos.index("bramble")
+    sc = [(s_["p"][0], s_["p"][1], s_.get("r", 8.0) + THIN_SCENE_MARGIN) for s_ in W.scenes]
+    keep, gone = [], set()
+    for t in P.trees:
+        if t[0] == bi:
+            x, z = t[1], t[2]
+            iz, ix = min(max(int(z), 0), RES - 1), min(max(int(x), 0), RES - 1)
+            if W.forest[iz, ix] > 0.5 and _hash01(x, z) < THIN_BRAMBLE and \
+                    not any((x - a) ** 2 + (z - b) ** 2 < r * r for a, b, r in sc):
+                W.thinned.append((x, z, 0.6 * t[4]))
+                gone.add((round(x, 2), round(z, 2)))
+                continue
+        keep.append(t)
+    n0 = len(P.trees)
+    P.trees[:] = keep
+    P.stamps[:] = [st for st in P.stamps if not (st[3] == "clear" and (round(st[0], 2), round(st[1], 2)) in gone)]
+    P.count["bramble"] = P.count.get("bramble", 0) - len(W.thinned)
+    log("숲 가시덤불 솎기 (w7, 그리는 물체 예산): %d 그루 중 %d 뺌 → 마른 덤불 덩이" % (sum(1 for t in P.trees if t[0] == bi) + len(W.thinned), len(W.thinned)))
+    assert len(P.trees) == n0 - len(W.thinned)
+
+
 def prune_wall_rocks(W, P):
     """w5: 산 벽면에 박혀 아래가 비어 보이는 바위를 다 놓은 뒤 다시 보고 뺀다 (검토 wr2 의 정직판 기준 wallrock3 와 같다).
     바닥 상자 9×9 점 중 땅 위로 드러난 점의 가장 낮은 높이가 반지름 20 m 안 가장 낮은 땅(벽 발치)보다 WALLROCK_LIFT 넘게 위이고,
@@ -5901,6 +5943,7 @@ def main():
     trim_lights(W, P)
     prune_buried(W, P)
     prune_wall_rocks(W, P)
+    thin_forest_brambles(W, P)
     log("지형 고치기: 큰 소품 밑 평탄화 %d 번, 평탄화로도 안 돼 뺀 큰 소품 %d 개 %s, 기울기 넘어 되돌림 %d 번" % (
         P.pads, P.pad_reject, dict(P.pad_reject_by), P.tf_undo))
     paint(W, P)
