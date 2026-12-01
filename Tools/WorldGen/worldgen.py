@@ -906,23 +906,6 @@ def relief(W, pads):
         dd = D * ss(along, 0, 14) * ss(L - along, 0, 22) * (0.75 + 0.25 * perlin(along * 0.06, np.full(along.shape, 2.2, np.float32), 8501))
         prof = dd * (1 - ss(dist, wb, wb + wbank))
         delta[z0:z1, x0:x1] -= prof.astype(np.float32)
-    # w8: 중간 굴곡 덩이 (작은 혹·낮은 둑·비탈의 작은 턱). 위치 무늬만 쓰고 난수 흐름은 쓰지 않는다
-    calm_f = 1 - ss(W.mount, 0.03, 0.12)               # 산기슭 띠(벼랑 발치 장면 자리)는 건드리지 않는다
-    km = ss(fbm(X, Z, 1 / 110.0, 2, RELIEF_SEED + 12), -0.05, 0.25) * calm_f
-    kn = fbm(X, Z, 1 / 6.5, 2, RELIEF_SEED + 11)
-    delta += RELIEF_KNOLL * 3.0 * np.maximum(kn - 0.05, 0) * km          # fbm 90% 0.3 → 0.75 m, 99% 0.52 → 1.4 m
-    del kn
-    bm = ss(fbm(X, Z, 1 / 130.0, 2, RELIEF_SEED + 14), 0.0, 0.3) * calm_f
-    rb = ridged(X, Z, 1 / 16.0, 1, RELIEF_SEED + 13)
-    delta += RELIEF_BANK2 * np.clip((rb - 0.7) / 0.3, 0, 1) ** 1.3 * bm
-    del rb
-    lm = ss(fbm(X, Z, 1 / 90.0, 2, RELIEF_SEED + 15), 0.0, 0.3) * ss(sl, 0.1, 0.18) * (1 - ss(sl, 0.42, 0.55)) * calm_f
-    step = RELIEF_LEDGE / 0.6
-    q = (box_blur(h0, 5) + 0.6 * fbm(X, Z, 1 / 40.0, 2, RELIEF_SEED + 16)) / step
-    fr = q - np.floor(q)
-    delta += (ss(fr, 0.62, 0.95) - fr) * step * lm
-    W.ledge_mask = lm.astype(np.float32)
-    del q, fr, km, bm, calm_f
     # 고칠 수 있는 곳만, 그리고 걷기 기울기를 넘지 않게 (넘는 곳 둘레는 고친 양을 줄인다)
     delta *= keep
     s_old = np.hypot(*np.gradient(h0))
@@ -942,6 +925,60 @@ def relief(W, pads):
             len(lines), ", ".join("%s %d" % (k_, sum(1 for l_ in lines if l_["kind"] == k_)) for k_ in kinds + ["cross"]),
             sum(l_["L"] for l_ in lines) / 1000, float(np.median([l_["A"] for l_ in lines])) if lines else 0, len(ditches),
             sum(d_["L"] for d_ in ditches) / 1000, float(delta.max()), float(-delta.min()), nb, time.time() - t0))
+
+
+def relief_late(W, P, pads):
+    """w8: 중간 굴곡 (작은 혹·낮은 둑·비탈의 작은 턱). 소품을 다 놓은 뒤에 넣는다: relief() 안에서 넣었더니 지형이 바뀌어 작은 장면 134곳 중
+    123곳의 자리·종류가 바뀌었다 (TESTING G17 의 장면 자리, 좋던 길가 사당 V10 이 사라짐). 그래서 장면·소품 자리는 예전 지형 그대로 정하고,
+    소품(objects) 둘레 footprint + 3 m 안은 건드리지 않고 그 밖 3 m 에서 0 → 1 로 넣는다 (소품 높이 y 가 그대로 맞다).
+    지형 나무·풀·덮개는 Unity 가 그때 지형 높이에 놓으므로 그대로 따라간다. 길·장소·물·산기슭은 relief_keep 과 calm 으로 뺀다"""
+    t0 = time.time()
+    h, X, Z = W.h, W.X, W.Z
+    h0 = h.copy()
+    keep = relief_keep(W, pads)
+    clear = np.ones(h.shape, np.float32)
+    for o in P.objects:
+        r = float(P.meta.get(o["a"], {}).get("footprint", 1.0)) * float(o.get("s", 1.0)) + 3.0
+        rs, cs, dd = disk(h.shape, o["p"][0], o["p"][2], r + 3.0)
+        np.minimum(clear[rs, cs], ss(dd, r, r + 3.0).astype(np.float32), out=clear[rs, cs])
+    hs = box_blur(h, 8)
+    gz, gx = np.gradient(hs)
+    sl = np.hypot(gx, gz)
+    calm_f = 1 - ss(W.mount, 0.03, 0.12)               # 산기슭 띠(벼랑 발치 장면 자리)는 건드리지 않는다
+    delta = np.zeros(h.shape, np.float32)
+    km = ss(fbm(X, Z, 1 / 110.0, 2, RELIEF_SEED + 12), -0.05, 0.25) * calm_f
+    kn = fbm(X, Z, 1 / 6.5, 2, RELIEF_SEED + 11)
+    delta += RELIEF_KNOLL * 3.0 * np.maximum(kn - 0.05, 0) * km          # fbm 90% 0.3 → 0.75 m, 99% 0.52 → 1.4 m
+    del kn
+    bm = ss(fbm(X, Z, 1 / 130.0, 2, RELIEF_SEED + 14), 0.0, 0.3) * calm_f
+    rb = ridged(X, Z, 1 / 16.0, 1, RELIEF_SEED + 13)
+    delta += RELIEF_BANK2 * np.clip((rb - 0.7) / 0.3, 0, 1) ** 1.3 * bm
+    del rb
+    lm = ss(fbm(X, Z, 1 / 90.0, 2, RELIEF_SEED + 15), 0.0, 0.3) * ss(sl, 0.1, 0.18) * (1 - ss(sl, 0.42, 0.55)) * calm_f
+    step = RELIEF_LEDGE / 0.6
+    q = (hs + 0.6 * fbm(X, Z, 1 / 40.0, 2, RELIEF_SEED + 16)) / step
+    fr = q - np.floor(q)
+    delta += (ss(fr, 0.62, 0.95) - fr) * step * lm
+    del q, fr, km, bm
+    delta *= keep * clear
+    W.ledge_mask = (lm * keep * clear).astype(np.float32)
+    s_old = np.hypot(*np.gradient(h0))
+    nb = 0
+    for it in range(10):
+        s_new = np.hypot(*np.gradient(h0 + delta))
+        bad = ((s_new > RELIEF_MAX_SLOPE) & (s_new > s_old + 0.03)).astype(np.float32)
+        nb = int(bad.sum())
+        if nb == 0:
+            break
+        delta *= 1 - np.clip(box_blur(bad, 3, 2) * 6.0, 0, 0.9 if it < 6 else 1.0)
+    h += delta
+    np.clip(h, 0.5, HMAX - 1, out=h)
+    gz, gx = np.gradient(h)
+    W.slope, W.gx, W.gz = np.sqrt(gx * gx + gz * gz), gx, gz
+    (bx0, bz0), (bx1, bz1) = BOUNDS
+    dw = delta[bz0:bz1, bx0:bx1]
+    log("중간 굴곡 (w8, 소품 둘레 밖): 고친 높이 최대 +%.2f/−%.2f m, 0.3 m 넘게 바뀐 칸 %.1f%%, 기울기 넘은 칸 %d, %.1f 초" % (
+        float(dw.max()), float(-dw.min()), 100 * float((np.abs(dw) > 0.3).mean()), nb, time.time() - t0))
 
 
 # ─────────────────────────── 배치 ───────────────────────────
@@ -6274,6 +6311,7 @@ def main():
     prune_buried(W, P)
     prune_wall_rocks(W, P)
     thin_forest_brambles(W, P)
+    relief_late(W, P, pads)          # w8: 중간 굴곡 (장면·소품 자리를 정한 뒤, 소품 둘레 밖에만)
     log("지형 고치기: 큰 소품 밑 평탄화 %d 번, 평탄화로도 안 돼 뺀 큰 소품 %d 개 %s, 기울기 넘어 되돌림 %d 번" % (
         P.pads, P.pad_reject, dict(P.pad_reject_by), P.tf_undo))
     paint(W, P)
