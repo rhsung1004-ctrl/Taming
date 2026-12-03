@@ -3792,6 +3792,1321 @@ def gate_great():
 
 
 # ═════════════════════════ 목록 ═════════════════════════
+
+# ───────────────────────── k11: 큰 석조물 방식 A (옛 판 다듬기) ─────────────────────────
+# <이름>_v2 = kit_out 을 만든 옛 함수 그대로 (저장소 18da915, 이름만 바꿈). <이름>_d = kit.refine_v2 로 그 옛 함수를 방식 A 로 다시 돌린 것
+# (assets_ruins.wall_ruin_a_k10a 레시피). finish_lm 은 finish3 로 바뀌고 굽기 값은 k7b 의 같은 소품 finish3 값을 쓴다.
+
+
+def well_v2():
+    rng = random.Random(5505)
+    RO, RI = 0.82, 0.56
+    st = Acc()
+    zs = [-0.15, 0.17, 0.45, 0.7]
+    for k_, (za, zb) in enumerate(zip(zs, zs[1:])):
+        n = 9 + k_ % 2
+        off = rng.uniform(0, 6.28)
+        for i in range(n):
+            a0 = off + 2 * math.pi * i / n + 0.03
+            a1 = off + 2 * math.pi * (i + 1) / n - 0.03
+            if k_ == 2 and i == 3:
+                continue                              # 빠진 돌
+            bm = bm_sector(RI + rng.uniform(-0.02, 0.0), RO + rng.uniform(-0.02, 0.02), a0, a1, za, zb - 0.025)
+            stone_blk(bm, rng, (1, 3), (0.02, 0.05), 0.01)
+            st.add(bm)
+    # 갓돌 (넓고 납작한 돌 고리, 하나는 비뚤어졌다)
+    n = 8
+    for i in range(n):
+        a0 = 2 * math.pi * i / n + 0.025
+        a1 = 2 * math.pi * (i + 1) / n - 0.025
+        bm = bm_sector(RI - 0.04, RO + 0.06, a0, a1, 0.0, 0.13)
+        if i == 5:
+            bm_break(bm, rng, (math.cos(a0 + 0.3) * 0.75, math.sin(a0 + 0.3) * 0.75, 0.05), (math.cos(a0 + 0.3), math.sin(a0 + 0.3), 0.3), facets=3, spread=0.4)
+        stone_blk(bm, rng, (2, 3), (0.02, 0.05), 0.01)
+        M = TR((0, 0, 0.7))
+        if i == 2:
+            M = TR((0.03, -0.02, 0.72), (R(4), R(-3), R(2)))
+        st.add(bm, M)
+    # 기둥 받침돌 둘
+    for sx in (-1, 1):
+        bm = bm_box(0.3, 0.3, 0.3); stone_blk(bm, rng, (2, 3), (0.02, 0.05), 0.01)
+        st.add(bm, TR((sx * 0.95, 0, 0.05)))
+    so = st.obj("well_stone")
+    # 속: 안쪽 우물 벽 (어두운 통) + 깊은 물
+    inner = Acc()
+    for k_ in range(5):
+        za = -0.15 - 0.32 * (k_ + 1)
+        n = 9
+        off = rng.uniform(0, 6.28)
+        for i in range(n):
+            a0 = off + 2 * math.pi * i / n + 0.03; a1 = off + 2 * math.pi * (i + 1) / n - 0.03
+            bm = bm_sector(RI, RI + 0.22, a0, a1, za, za + 0.3); stone_blk(bm, rng, (1, 2), (0.02, 0.04), 0.008)
+            inner.add(bm)
+    inner.add(bm_cyl(RI + 0.05, 0.08, 24), TR((0, 0, -1.75)))
+    io_ = inner.obj("well_inner")
+    hs = join([so, io_])
+    sculpt(hs, 0.006, STONE_LAYERS(0.9, wear=1.4, cracks=0.6), seed=55)
+    m = paint("well_src", 'stone', moss=0.85, ao=0.2, dirt=0.75, streaks=0.6)
+    moss_low(m, -0.1, 0.45, 0.85, scale=4.0)
+    tint_near(m, (0, 0, -1.2), 1.0, (0.01, 0.012, 0.02), 0.95)                 # 우물 속 어둠
+    set_mat(hs, m)
+    # 나무: 기둥 둘, 도르래 축(감긴 밧줄), 손잡이, 지붕 틀 (서까래 하나 부러짐), 남은 널빤지 몇 장
+    wd = Acc()
+    H = 2.05
+    for sx in (-1, 1):
+        beam(wd, rng, (sx * 0.95, 0.0, 0.15), (sx * 0.95 + rng.uniform(-0.02, 0.02), 0.0, H), 0.13, ref=(0, 1, 0))
+    beam(wd, rng, (-1.08, 0, 1.25), (1.26, 0, 1.25), 0.1, ref=(0, 0, 1), rotten=False)       # 축 (네모, 밧줄이 감긴다)
+    beam(wd, rng, (1.21, 0, 1.29), (1.21, -0.01, 0.95), 0.055, ref=(0, 1, 0), rotten=False)  # 손잡이 팔
+    beam(wd, rng, (1.19, -0.01, 0.98), (1.36, -0.02, 0.98), 0.045, rotten=False)             # 손잡이
+    ZR = 2.55
+    for sx in (-1, 1):
+        beam(wd, rng, (sx * 0.95, -0.7, H - 0.05), (sx * 0.95, 0.0, ZR), 0.09, ref=(1, 0, 0))   # 서까래 (앞)
+        if sx < 0:
+            beam(wd, rng, (sx * 0.95, 0.7, H - 0.05), (sx * 0.95, 0.32, H + 0.27), 0.09, ref=(1, 0, 0))   # 부러진 서까래 (뒤 왼쪽)
+            beam(wd, rng, (sx * 0.95 + 0.2, 0.95, 0.05), (sx * 0.95 + 0.05, 0.38, 0.62), 0.085, ref=(1, 0, 0))   # 떨어져 기댄 토막
+        else:
+            beam(wd, rng, (sx * 0.95, 0.7, H - 0.05), (sx * 0.95, 0.0, ZR), 0.09, ref=(1, 0, 0))
+        beam(wd, rng, (sx * 0.95, -0.72, H - 0.04), (sx * 0.95, 0.72, H - 0.04), 0.08, ref=(0, 0, 1))   # 도리
+    beam(wd, rng, (-1.15, 0, ZR + 0.02), (1.1, 0, ZR + 0.02), 0.1, ref=(0, 0, 1))                       # 용마루
+    # 남은 지붕 널 (앞쪽 경사 몇 장, 하나는 미끄러져 매달림)
+    for i, x in enumerate((-0.85, -0.6, -0.36, 0.55, 0.78)):
+        t0 = 0.0 if i != 2 else 0.25
+        p0 = Vector((x, -0.75 + t0 * 0.7, H - 0.02 + t0 * 0.5))
+        p1 = Vector((x + rng.uniform(-0.03, 0.03), -0.04, ZR + 0.06))
+        beam(wd, rng, p0 + Vector((0, 0, 0.07)), p1 + Vector((0, 0, 0.07)), 0.22, 0.03, ref=(0.0, -0.8, 1.0))
+    wo = wd.obj("well_wood")
+    wh = wood_high(wo, 0.004, 56, "well_wood_src")
+    # 밧줄: 축에 감긴 고리 + 늘어져 두레박 손잡이까지
+    rp = Acc()
+    for i in range(9):
+        x = -0.35 + i * 0.045
+        v, f = torus_raw(0.075, 0.017, TR((x, 0, 1.25), (0, R(90), 0)) @ TR((0, 0, 0), (0, 0, R(rng.uniform(0, 90)))), 12, 6)
+        rp.add_raw(v, f)
+    bx, by, bz = 0.32, -0.62, 0.84                        # 두레박 (테두리에 걸쳐 기울었다)
+    v, f = rope_path([(0.02, -0.07, 1.24), (0.06, -0.25, 1.02), (0.16, -0.45, 1.0), (0.26, -0.58, 1.08), (bx - 0.02, by, bz + 0.33)], 0.016)
+    rp.add_raw(v, f)
+    ro = rp.obj("rope")
+    rh = copy(ro); origin0(rh); remesh(rh, 0.003)
+    surface(rh, [{'t': 'fissure', 'scale': 60, 'width': 0.08, 'depth': 0.003, 'cover': 1.0}, {'t': 'grain', 'scale': 200, 'amp': 0.0006}], 57)
+    set_mat(rh, paint("rope_src", ((0.05, 0.04, 0.035), (0.2, 0.17, 0.13), (0.34, 0.3, 0.25)), moss=0.2, moss_color=MOSS_DEAD, dirt=0.2, streaks=0.2, ao=0.02, cracks=0.0))
+    # 두레박: 나무 통 + 쇠 테 둘 + 손잡이
+    bk = Acc()
+    v, f = lathe([(0.0, 0.0), (0.12, 0.0), (0.13, 0.01), (0.15, 0.26), (0.13, 0.26), (0.115, 0.02), (0.0, 0.02)], 16)
+    bk.add_raw(v, f)
+    bko = bk.obj("bucket")
+    bir = Acc()
+    for z in (0.05, 0.21):
+        v, f = torus_raw(0.125 + z * 0.08, 0.008, TR((0, 0, z)), 16, 4); bir.add_raw(v, f)
+    v, f = bar_path([(-0.15, 0, 0.24)] + [(-0.15 * math.cos(a), 0, 0.24 + 0.16 * math.sin(a)) for a in lin(0.2, math.pi - 0.2, 7)] + [(0.15, 0, 0.24)], 0.012)
+    bir.add_raw(v, f)
+    bio = bir.obj("bucket_iron")
+    Mb = TR((bx, by, bz), (R(-28), R(10), R(20)))
+    bko.data.transform(Mb); bio.data.transform(Mb)
+    bkh = wood_high(bko, 0.0035, 58, "bucket_src")
+    bih = iron_high(bio, 0.003, 59)
+    lo = low_of(hs, 3000)
+    webs = [web_dim((-0.95 + 0.07, -0.05, H - 0.1), (1, 0, 0), (0, 0, -1), 0.28)]
+    tgt = copy(lo)
+    v = Vine(random.Random(61), leaf=(0.03, 0.05), leaf_p=0.45)
+    ivy_grow(v, tgt, (0.9, 0.3, 0.02), seed=61, length=1.2, max_roots=4)
+    delete(tgt)
+    hang_strand(v, (-0.6, -0.73, 0.78), 0.45, rng)
+    hang_strand(v, (0.7, 0.42, 0.8), 0.35, rng, face=(0.8, 0.6, 0))
+    return finish_lm("well", [hs, wh, rh, bkh, bih], [lo, wo, ro, bko, bio], extras=v.objects() + webs, far_extras=[], size=1024, extr=0.02, lod1=0.35, lod2=0.12)
+
+
+# ═════════════════════════ 무너진 아치 다리 ═════════════════════════
+
+
+def bridge_ruin_v2():
+    rng = random.Random(6606)
+    k = 1.4
+    gap = 0.045
+    SP, ZS, ZT, T = 4.6, -1.6, 1.0, 0.62           # 반 경간, 아치 시작 높이, 아치 꼭대기 아랫면, 홍예석 두께
+    YW = 2.0                                       # 반 폭
+    r = (SP * SP + (ZT - ZS) ** 2) / (2 * (ZT - ZS))
+    zc = ZT - r
+    a0 = math.atan2(ZS - zc, SP)                   # 오른쪽 시작 각
+    XL = 7.0
+    ZB = -2.3                                      # 개울 바닥 아래까지
+    deck = lambda x: 0.12 + 1.78 * max(0.0, 1 - (x / XL) ** 2) ** 1.0
+    def arch_hole(grow):
+        """아치 구멍 (벽 좌표 XZ): 시작 높이 아래는 경간 폭으로 곧게, 위는 반지름 r+grow 원호"""
+        rr = r + grow
+        xr = math.sqrt(max(0.0, rr * rr - (ZS - zc) ** 2))
+        ar = math.atan2(ZS - zc, xr)
+        pts = [(rr * math.cos(a), zc + rr * math.sin(a)) for a in lin(ar, math.pi - ar, 26)]       # 오른쪽 → 왼쪽
+        return [(-SP, ZB - 0.5), (SP, ZB - 0.5), (SP, ZS)] + pts + [(-SP, ZS)]
+    hole = arch_hole(T + gap)
+    walls = []
+    for sy in (-1, 1):
+        M = TR((0, sy * YW, 0)) @ (Matrix.Rotation(R(180), 4, 'Z') if sy > 0 else Matrix.Identity(4))
+        Wb = Wall(rng, M, k=k, gap=gap, blen=(0.55, 1.15), skin=(0.35, 0.45), hr=(0.32, 0.44), rot=0.8)
+        if sy < 0:
+            top = lambda x: deck(x) + (0.86 if not (-1.6 < x < 2.6) else (0.86 - 1.3 * max(0, 1 - abs(x - 0.5) / 2.1) ** 0.7))
+        else:
+            top = lambda x: deck(-x) + 0.86
+        zs = Wb.courses(ZB, 3.0)
+        Wb.face(-XL, XL, zs, 0.0, top=top, holes=[ccw(hole)], plinth=0.06, missing=0.02, broken=0.5)
+        # 홍예석 (면마다). 줄눈을 벽보다 넓게 (좁으면 리메시·굽기에서 매끈한 띠 하나로 뭉개진다)
+        n = 15
+        vg = 0.085
+        for i in range(n):
+            t0, t1 = i / n, (i + 1) / n
+            # 각은 왼쪽(π-a0)에서 오른쪽(a0)으로 줄어든다 → 줄눈은 양쪽 끝을 안쪽으로 당겨서 낸다
+            aa = (math.pi - a0) + (a0 - (math.pi - a0)) * t0 - vg / (2 * r)
+            ab = (math.pi - a0) + (a0 - (math.pi - a0)) * t1 + vg / (2 * r)
+            m = 3
+            outer = [(math.cos(aa + (ab - aa) * q / m) * (r + T), zc + math.sin(aa + (ab - aa) * q / m) * (r + T)) for q in range(m + 1)]
+            inner = [(math.cos(ab - (ab - aa) * q / m) * r, zc + math.sin(ab - (ab - aa) * q / m) * r) for q in range(m + 1)]
+            bm = bm_poly(ccw(outer + inner), -0.04 * k, 0.55, 'y')
+            stone_blk(bm, rng, (1, 2), (0.025 * k, 0.06 * k), 0.014 * k)
+            sx = -1 if sy > 0 else 1
+            c = Vector((sum(p[0] for p in outer) / len(outer), 0, sum(p[1] for p in outer) / len(outer)))
+            Mv = Matrix.Identity(4)
+            if sy < 0 and i == 8:
+                Mv = TR(c + Vector((0, 0, -0.05))) @ Matrix.Rotation(R(2), 4, 'Y') @ TR(-c)     # 조금 내려앉은 홍예석
+            Wb.add_bm(bm, Mv)
+        walls.append(Wb.acc.obj("bridge_face"))
+    # 아치 안쪽 (둥근 천장): 엇갈린 돌 줄
+    vb = Acc()
+    n = 15
+    for i in range(n):
+        t0, t1 = i / n, (i + 1) / n
+        aa = (math.pi - a0) + (a0 - (math.pi - a0)) * t0 - 0.06 / (2 * r)
+        ab = (math.pi - a0) + (a0 - (math.pi - a0)) * t1 + 0.06 / (2 * r)
+        y = -YW + 0.5
+        first = True
+        while y < YW - 0.55:
+            ln = rng.uniform(0.6, 1.1) * (rng.uniform(0.4, 1.0) if first else 1.0)
+            first = False
+            y1 = min(YW - 0.5, y + ln)
+            m = 2
+            outer = [(math.cos(aa + (ab - aa) * q / m) * (r + 0.4), zc + math.sin(aa + (ab - aa) * q / m) * (r + 0.4)) for q in range(m + 1)]
+            inner = [(math.cos(ab - (ab - aa) * q / m) * r, zc + math.sin(ab - (ab - aa) * q / m) * r) for q in range(m + 1)]
+            bm = bm_poly(ccw(outer + inner), y + gap / 2, y1 - gap / 2, 'y')
+            stone_blk(bm, rng, (0, 2), (0.02 * k, 0.05 * k), 0.012 * k, flakes=(0, 1))
+            vb.add(bm)
+            y = y1
+    walls.append(vb.obj("bridge_vault"))
+    # 속 (채움)
+    core = Acc()
+    poly = [(-XL + 0.25, ZB)] + [(-XL + 0.25, deck(-XL + 0.25) - 0.18)] + [(x, deck(x) - 0.18) for x in lin(-XL + 0.6, XL - 0.6, 30)] + \
+           [(XL - 0.25, deck(XL - 0.25) - 0.18), (XL - 0.25, ZB)]
+    core.add(bm_poly(ccw(poly), -YW + 0.3, YW - 0.3, 'y'))
+    co = core.obj("bridge_core")
+    kit.cut(co, [zone_prism(arch_hole(0.05), -YW - 1, YW + 1)])
+    walls.append(co)
+    # 물가름 (아치 발치 양쪽, 위·아래 물쪽)
+    cw = Acc()
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            x0 = sx * (SP + 0.35)
+            poly = [(-0.75, 0.0), (0.75, 0.0), (0.0, -1.0)]
+            z = ZB
+            while z < ZS + 0.6:
+                h = min(rng.uniform(0.32, 0.42), ZS + 0.7 - z)
+                bm = bm_poly(poly, z, z + h - gap, 'z')
+                stone_blk(bm, rng, (1, 3), (0.03, 0.07), 0.014)
+                cw.add(bm, TR((x0, sy * YW, 0)) @ Matrix.Rotation(R(0 if sy < 0 else 180), 4, 'Z'))
+                z += h
+            bm = bm_pyramid(1.5, 0.6, d=1.0, sides=4, rot=45)
+            bm_chip(bm, rng, 2, (0.03, 0.06))
+            cw.add(bm, TR((x0, sy * (YW + 0.45), ZS + 0.65)))
+    walls.append(cw.obj("cutwater"))
+    # 난간 갓돌 + 다리 위 포장
+    tp = Acc()
+    for sy in (-1, 1):
+        x = -XL
+        while x < XL - 0.2:
+            ln = min(rng.uniform(0.7, 1.1), XL - x)
+            xm = x + ln / 2
+            if sy < 0 and -1.9 < xm < 2.9:
+                x += ln; continue
+            th = math.atan(-3.56 * xm / (XL * XL))
+            bm = bm_box(ln - 0.035, 0.62, 0.2); stone_blk(bm, rng, (1, 3), (0.02, 0.06), 0.014)
+            tp.add(bm, TR((xm, sy * (YW - 0.22), deck(xm) + 0.96), (0, -th, 0)))
+            x += ln
+    x = -XL + 0.1
+    while x < XL - 0.2:
+        ln = min(rng.uniform(0.55, 0.85), XL - 0.1 - x)
+        y = -YW + 0.45
+        while y < YW - 0.5:
+            wy = min(rng.uniform(0.5, 0.9), YW - 0.45 - y)
+            xm = x + ln / 2
+            th = math.atan(-3.56 * xm / (XL * XL))
+            if rng.random() > 0.05:
+                bm = bm_box(ln - 0.04, wy - 0.04, 0.16)
+                if rng.random() < 0.15:
+                    bm_break(bm, rng, (0, 0, 0), (rng.choice((-1, 1)), rng.uniform(-0.6, 0.6), 0.3), facets=2)
+                stone_blk(bm, rng, (1, 2), (0.02, 0.05), 0.012, flakes=(0, 1))
+                tp.add(bm, TR((xm, y + wy / 2, deck(xm) - 0.06 + rng.uniform(-0.02, 0.015)), (R(rng.uniform(-1.2, 1.2)), -th + R(rng.uniform(-1, 1)), 0)))
+            y += wy
+        x += ln
+    walls.append(tp.obj("bridge_top"))
+    # 무너진 난간 돌 (개울 바닥에), 잔돌
+    fl = Acc()
+    ext = []
+    for (x, y, sz) in ((0.2, -3.0, (0.7, 0.45, 0.42)), (1.4, -3.6, (0.62, 0.42, 0.4)), (-0.9, -3.3, (0.66, 0.44, 0.4)), (2.3, -2.8, (0.5, 0.4, 0.36))):
+        fallen_block(fl, rng, (x, y, 0), sz, k=k, z=-2.0)
+    rubble_pile(fl, rng, (0.6, -3.2, -2.05), 1.1, 9, (0.22, 0.45), 0.5, extra=ext, k=k)
+    walls.append(fl.obj("bridge_fallen"))
+    body = join(walls + ext)
+    sculpt(body, 0.022 * VOX, STONE_LAYERS(1.5, wear=1.4, cracks=0.6), seed=66)
+    m = big_stone_mat("bridge_src", 'stone', moss=0.85, k=1.4, ao=0.6, streak=0.55, dirt_h=-1.2, moss_h=0.0, dirt=0.0, streaks=0.6)
+    moss_low(m, ZB, -0.9, 0.95, scale=1.6)                     # 물에 잠겼던 아래쪽: 진한 이끼 띠
+    dirt_low(m, ZB, -1.6, 0.8, (0.03, 0.035, 0.03))
+    set_mat(body, m)
+    low = low_of(body, 12500, z=-9.0)
+    vines = ivy_on(low, [((-XL + 0.3, -YW - 0.2, 0.05), 3, 4.0, 5), ((XL - 0.5, YW + 0.2, 0.05), 5, 3.0, 4)], 67, leaf=(0.06, 0.1), leaf_p=0.4,
+                   hangs=[((x, -YW - 0.05, deck(x) + 0.3), ln, (0, -1, 0)) for x, ln in ((-3.2, 1.6), (-2.4, 2.4), (3.4, 1.3))] +
+                         [((x, YW + 0.05, deck(x) + 0.9), ln, (0, 1, 0)) for x, ln in ((-1.0, 2.2), (0.6, 1.5), (2.0, 2.6))])
+    return finish_lm("bridge_ruin", [body], [low], extras=vines, far_extras=[], size=2048, extr=0.07, lod1=0.35, lod2=0.12)
+
+
+# ═════════════════════════ 둥근 돌 망루 ═════════════════════════
+
+
+def crypt_v2():
+    rng = random.Random(1101)
+    k = 1.25
+    gap = 0.04
+    ZP = 0.5                                     # 기단 윗면
+    XW, YF, YB = 3.3, -3.6, 4.6                   # 벽 바깥면: 옆 ±XW, 앞 YF, 뒤 YB
+    PX, PYF, PYB = 4.05, -4.35, 5.2                # 기단 가장자리
+    ZE, ZA = 4.8, 7.8                            # 처마, 박공 꼭대기
+    TW = 0.7                                     # 앞벽 두께
+    # 문: 바깥 겹 / 안 겹 뾰족 아치
+    WO, WI, HS, RO, RI, TV = 2.5, 1.7, 2.65, 1.9, 1.35, 0.36
+    walls = []
+
+    # ── 앞벽 (박공) ──
+    Wf = Wall(rng, TR((0, YF, 0)), k=k, gap=gap, blen=(0.5, 1.35), skin=(0.32, 0.42), hr=(0.34, 0.56))
+    portal_zone = arch_outline(WO, HS, RO, grow=TV + gap, z_bottom=ZP - 0.05)
+    zs = Wf.courses(ZP, ZA + 0.3)
+    # 금: 문 아치 꼭대기에서 해골 쪽으로, 왼쪽 아래에서 비스듬히 (블록을 쪼개 틈을 벌린다)
+    Wf.cracks = [(crack_line(rng, (0.3, HS + RO + TV), (0.45, 1.0), 1.5, 7), 0.05),
+                 (crack_line(rng, (-1.9, ZP + 0.4), (-0.35, 1.0), 2.4, 8), 0.04)]
+    Wf.face(-XW, XW, zs, 0.0, holes=[portal_zone], clip=gable_clip(-XW, XW, ZE, 0.0, ZA), plinth=0.05, missing=0.02)
+    # 문 둘레: 바깥 겹, 안 겹 홍예석 + 문설주
+    for (w_, rise, y0_, y1_) in ((WO, RO, 0.0, 0.32), (WI, RI, 0.32, TW + 0.02)):
+        for tag, bm, c in arch_stones(rng, w_, HS, rise, TV, 5, y0_, y1_, gap, chips=(1, 2), k=k):
+            Wf.add_bm(bm, Matrix.Identity(4))
+        jamb_stones(Wf.acc, rng, w_, ZP, HS, TV, y0_, y1_, gap, hr=(0.4, 0.5), M=Wf.M, k=k)
+    wh, rh = arch_grow(WO, HS, RO, TV + gap)
+    for tag, bm, c in arch_stones(rng, wh, HS, rh, 0.15, 7, -0.13, 0.06, 0.02, chips=(0, 1), k=0.8):
+        Wf.add_bm(bm, Matrix.Identity(4))
+    for sx in (-1, 1):                                   # 돌림띠 끝 받침 (작은 까치발)
+        bm = bm_box(0.24, 0.2, 0.26); bm_chip(bm, rng, 2, (0.015, 0.04))
+        Wf.add_bm(bm, TR((sx * (wh / 2 + 0.07), -0.04, HS - 0.12)))
+    # 기둥 (문 양옆 모서리의 가는 기둥: 받침·몸·머리)
+    for sx in (-1, 1):
+        x = sx * (WO / 2 - 0.04)
+        Wf.add_bm(bm_box(0.36, 0.36, 0.24), TR((x, 0.3, ZP + 0.12)))
+        Wf.add_bm(bm_cyl(0.13, HS - ZP - 0.5, 14), TR((x, 0.3, ZP + 0.24)))
+        Wf.add_bm(bm_cyl(0.13, 0.22, 14, r2=0.22), TR((x, 0.3, HS - 0.28)))
+        bm = bm_box(0.46, 0.46, 0.12); bm_chip(bm, rng, 2, (0.02, 0.05))
+        Wf.add_bm(bm, TR((x, 0.3, HS - 0.04)))
+    # 박공 갓돌 (경사를 따라)
+    L = math.hypot(XW, ZA - ZE)
+    th = math.atan2(ZA - ZE, XW)
+    for sx in (-1, 1):
+        s = 0.55
+        while s < L - 0.15:
+            ln = min(rng.uniform(0.55, 0.75), L - 0.12 - s)
+            sm = s + ln / 2
+            p = Vector((sx * (XW - sm * math.cos(th)), 0, ZE + sm * math.sin(th)))
+            nrm = Vector((sx * math.sin(th), 0, math.cos(th)))
+            bm = bm_box(ln - 0.03, TW + 0.18, 0.3)
+            stone_blk(bm, rng, (1, 3), (0.02, 0.06), 0.014)
+            Wf.add_bm(bm, Matrix.Translation(p + nrm * 0.12 + Vector((0, TW / 2, 0))) @ Matrix.Rotation(sx * th, 4, 'Y'))
+            s += ln
+        # 처마 끝 받침돌
+        bm = bm_box(0.95, TW + 0.24, 0.6)
+        stone_blk(bm, rng, (2, 4), (0.03, 0.07), 0.016)
+        Wf.add_bm(bm, TR((sx * (XW - 0.3), TW / 2, ZE - 0.05)))
+    # 꼭대기 십자가 (오른팔이 부러졌다)
+    bm = bm_box(0.7, TW + 0.2, 0.36); stone_blk(bm, rng, (2, 3), (0.02, 0.05), 0.014)
+    Wf.add_bm(bm, TR((0, TW / 2, ZA + 0.12)))
+    Mc = TR((0, TW / 2, ZA + 0.28), (R(-4), R(7), 0))
+    bm = bm_box(0.2, 0.2, 0.95); stone_blk(bm, rng, (1, 2), (0.015, 0.035), 0.01)
+    Wf.add_bm(bm, Mc @ TR((0, 0, 0.47)))
+    bm = bm_box(0.6, 0.19, 0.19); stone_blk(bm, rng, (1, 2), (0.015, 0.035), 0.01)
+    Wf.add_bm(bm, Mc @ TR((0, 0, 0.66)))
+    walls.append(Wf.acc.obj("crypt_front"))
+
+    # ── 뒷벽 (박공, 갓돌 낮게) ──
+    Wb = Wall(rng, TR((0, YB, 0)) @ Matrix.Rotation(R(180), 4, 'Z'), k=k, gap=gap, blen=(0.6, 1.15), skin=(0.32, 0.42), hr=(0.38, 0.48))
+    Wb.face(-XW, XW, Wb.courses(ZP, ZA), 0.0, clip=gable_clip(-XW, XW, ZE, 0.0, ZA - 0.2), plinth=0.05)
+    L2 = math.hypot(XW, ZA - 0.2 - ZE); th2 = math.atan2(ZA - 0.2 - ZE, XW)
+    for sx in (-1, 1):
+        s = 0.1
+        while s < L2 - 0.1:
+            ln = min(rng.uniform(0.55, 0.75), L2 - s)
+            sm = s + ln / 2
+            p = Vector((sx * (XW - sm * math.cos(th2)), 0, ZE + sm * math.sin(th2)))
+            nrm = Vector((sx * math.sin(th2), 0, math.cos(th2)))
+            bm = bm_box(ln - 0.03, 0.62, 0.22)
+            stone_blk(bm, rng, (1, 3), (0.02, 0.06), 0.014)
+            Wb.add_bm(bm, Matrix.Translation(p + nrm * 0.08 + Vector((0, 0.3, 0))) @ Matrix.Rotation(sx * th2, 4, 'Y'))
+            s += ln
+    walls.append(Wb.acc.obj("crypt_back"))
+
+    # ── 옆벽 (벽감 둘씩, 처마 돌림띠와 까치발) ──
+    niche_x = (-2.1, 2.2)                     # 옆벽 좌표 (벽 가운데 = 월드 y 0.5)
+    NW, NHS, NR, NS, NT = 0.72, 2.25, 0.62, 1.25, 0.2
+    for side in (-1, 1):
+        M = TR((side * XW, 0.5, 0)) @ Matrix.Rotation(R(-90 if side < 0 else 90), 4, 'Z')
+        Ws = Wall(rng, M, k=k, gap=gap, blen=(0.6, 1.15), skin=(0.32, 0.42), hr=(0.38, 0.48))
+        holes = [[(x + nx, z) for x, z in arch_outline(NW, NHS, NR, grow=NT + gap, z_bottom=NS - 0.2, steps=8)] for nx in niche_x]
+        Ws.face(-4.1, 4.1, Ws.courses(ZP, ZE - 0.26), 0.0, holes=holes, plinth=0.05, missing=0.03 if side < 0 else 0.015)
+        for nx in niche_x:
+            Mn = TR((nx, 0, 0))
+            for tag, bm, c in arch_stones(rng, NW, NHS, NR, NT, 3, -0.03, 0.4, gap, chips=(1, 2), k=1.0):
+                Ws.add_bm(bm, Mn)
+            jamb_stones(Ws.acc, rng, NW, NS, NHS, NT, -0.03, 0.4, gap, hr=(0.3, 0.4), M=Ws.M @ Mn, k=1.0)
+            bm = bm_box(NW + 2 * NT + 0.1, 0.5, 0.16); stone_blk(bm, rng, (2, 3), (0.02, 0.05), 0.012)
+            Ws.add_bm(bm, TR((nx, 0.17, NS - 0.12)))
+        # 처마 돌림띠 + 까치발
+        x = -4.1
+        while x < 4.1 - 0.2:
+            ln = min(rng.uniform(0.7, 1.1), 4.1 - x)
+            bm = bm_box(ln - 0.03, 0.62, 0.28); stone_blk(bm, rng, (1, 3), (0.02, 0.06), 0.014)
+            Ws.add_bm(bm, TR((x + ln / 2, 0.16, ZE - 0.12)))
+            x += ln
+        for i in range(12):
+            xx = -3.85 + 7.7 * i / 11
+            if abs(xx + 0.1) < 0.6:
+                continue
+            bm = bm_wedge(0.2, 0.16, 0.24); bm_chip(bm, rng, 1, (0.015, 0.03))
+            Ws.add_bm(bm, TR((xx, -0.06, ZE - 0.5)) @ Matrix.Rotation(R(180), 4, 'X') @ TR((0, 0, -0.24)))
+        walls.append(Ws.acc.obj("crypt_side"))
+
+    # ── 기단과 계단 ──
+    Pl = Acc()
+    plat = Wall(rng, None, k=k, gap=gap, blen=(0.7, 1.3), skin=(0.4, 0.5), hr=(0.3, 0.36))
+    ym, yh = (PYF + PYB) / 2, (PYB - PYF) / 2
+    for (M, x0, x1) in ((TR((0, PYF, 0)), -PX, PX), (TR((0, PYB, 0)) @ Matrix.Rotation(R(180), 4, 'Z'), -PX, PX),
+                        (TR((-PX, ym, 0)) @ Matrix.Rotation(R(-90), 4, 'Z'), -yh, yh), (TR((PX, ym, 0)) @ Matrix.Rotation(R(90), 4, 'Z'), -yh, yh)):
+        plat.M = M
+        plat.face(x0, x1, [-0.2, 0.17, ZP - 0.13], 0.0, plinth=0.06)
+    # 윗면 판석 (가장자리, 몇 장은 들리고 깨지고 빠졌다)
+    def pave(x0, x1, y0, y1):
+        y = y0
+        while y < y1 - 0.15:
+            dy = min(rng.uniform(0.5, 0.75), y1 - y)
+            x = x0 + rng.uniform(-0.2, 0)
+            while x < x1 - 0.15:
+                dx = min(rng.uniform(0.55, 0.9), x1 - x)
+                if rng.random() > 0.05:
+                    bm = bm_box(dx - 0.035, dy - 0.035, 0.14)
+                    if rng.random() < 0.18:
+                        bm_break(bm, rng, (rng.uniform(-0.1, 0.1), 0, 0), (rng.choice((-1, 1)), rng.uniform(-0.8, 0.8), 0.2), facets=2)
+                    stone_blk(bm, rng, (1, 3), (0.02, 0.05), 0.012, flakes=(0, 1))
+                    tl = 2.5 if rng.random() < 0.2 else 0.6
+                    plat.acc.add(bm, TR((x + dx / 2, y + dy / 2, ZP - 0.06 + rng.uniform(-0.03, 0.02)),
+                                        (R(rng.uniform(-tl, tl)), R(rng.uniform(-tl, tl)), R(rng.uniform(-1.5, 1.5)))))
+                x += dx
+            y += dy
+    pave(-PX, PX, PYF, YF + 0.05)
+    pave(-PX, -XW + 0.05, YF, YB + 0.05)
+    pave(XW - 0.05, PX, YF, YB + 0.05)
+    pave(-PX, PX, YB - 0.05, PYB)
+    pave(-WI / 2, WI / 2, YF, YF + TW + 0.3)                     # 문턱 안쪽
+    # 계단 3단
+    for i in range(3):
+        y0_, y1_ = PYF - 0.45 * (3 - i), PYF - 0.45 * (2 - i)
+        ztop = ZP * (i + 1) / 3
+        x = -1.95
+        while x < 1.95 - 0.2:
+            ln = min(rng.uniform(0.8, 1.4), 1.95 - x)
+            bm = bm_box(ln - 0.035, (y1_ - y0_) + (0.3 if i < 2 else 0.0), ztop + 0.15)
+            if i == 0 and x + ln > 1.5:
+                bm_break(bm, rng, (ln * 0.2, -0.1, 0.05), (1, -0.6, 0.5), facets=3, spread=0.5)
+            stone_blk(bm, rng, (2, 4), (0.025, 0.07), 0.014)
+            sink = -0.06 if (i == 0 and x > 0.5) else 0.0
+            plat.acc.add(bm, TR((x + ln / 2, (y0_ + y1_) / 2 + (0.15 if i < 2 else 0), (ztop - 0.15) / 2 + sink),
+                                (R(rng.uniform(-0.8, 0.8)) + (R(-2.5) if sink else 0), R(rng.uniform(-0.8, 0.8)), R(rng.uniform(-1, 1)))))
+            x += ln
+    walls.append(plat.acc.obj("crypt_plinth"))
+
+    # ── 버팀벽과 뾰족탑 ──
+    Bt = Acc()
+    fallen_top = None
+    for sx in (-1, 1):
+        buttress(Bt, rng, sx * (XW + 0.1), YF - 0.1, 0.9, 0.9, [(ZP - 0.05, 3.2, 0.9, 0.9), (3.2, 4.75, 0.72, 0.72)], out=(0, -1), k=1.0)
+        t = pinnacle(Bt, rng, sx * (XW + 0.1), YF, 4.95, 0.5, 0.75, 1.1, broken=(sx > 0))
+        if t is not None:
+            fallen_top = t
+        buttress(Bt, rng, sx * (XW + 0.3), 0.5, 0.8, 0.6, [(ZP - 0.05, 2.6, 0.8, 0.6), (2.6, 3.7, 0.7, 0.42)], out=(sx, 0), k=1.0)
+        buttress(Bt, rng, sx * (XW + 0.15), YB + 0.1, 0.85, 0.85, [(ZP - 0.05, 3.6, 0.85, 0.85), (3.6, 4.7, 0.66, 0.66)], out=(0, 1), k=1.0)
+        pinnacle(Bt, rng, sx * (XW + 0.15), YB + 0.1, 4.95, 0.44, 0.55, 0.85, broken=False)
+    # 떨어진 뾰족탑 머리 (오른쪽 앞 땅에 누웠다) + 부러진 몸 토막
+    if fallen_top is not None:
+        bm_break(fallen_top, rng, (0, 0, 0.75), (0.3, 0.4, 1), facets=2, spread=0.4)
+        Bt.add(fallen_top, TR((4.75, -4.55, 0.32), (R(78), R(12), R(35))))
+    bm = bm_box(0.5, 0.5, 0.62)
+    bm_break(bm, rng, (0.05, 0, 0.12), (0.7, -0.5, 1), facets=3, spread=0.6, jitter=0.06)
+    bm_break(bm, rng, (-0.12, 0.05, 0.25), (-0.4, 0.3, 1), facets=2, spread=0.5)
+    stone_blk(bm, rng, (2, 4), (0.03, 0.06), 0.014)
+    Bt.add(bm, TR((XW + 0.1, YF, 4.95 + 0.27)))
+    walls.append(Bt.obj("crypt_buttress"))
+
+    # ── 지붕 판석 (박공 두 면, 뒤쪽 오른편이 꺼졌다) ──
+    Rf = Acc()
+    ZR = ZA - 0.32                                # 용마루 높이
+    XE = XW + 0.18                                # 처마 끝
+    ZEE = ZE + 0.02
+    Ls = math.hypot(XE, ZR - ZEE)
+    pitch = math.atan2(ZR - ZEE, XE)
+    hole_c = Vector((1.6, 2.4))
+    for sx in (-1, 1):
+        s = 0.0
+        row = 0
+        while s < Ls - 0.2:
+            y = YF + TW - 0.12 + rng.uniform(-0.1, 0.0)
+            while y < YB - 0.5:
+                w_ = min(rng.uniform(0.5, 0.75), YB - 0.38 - y)
+                sm = s + 0.33
+                p = Vector((sx * (XE - sm * math.cos(pitch)), y + w_ / 2, ZEE + sm * math.sin(pitch)))
+                inhole = (Vector((p.x, p.y)) - hole_c).length < 1.05 + rng.uniform(-0.25, 0.25) and sx > 0
+                if not inhole and rng.random() > 0.015:
+                    bm = bm_box(0.68, w_ - 0.04, 0.085)
+                    if rng.random() < 0.12:
+                        bm_break(bm, rng, (rng.uniform(-0.2, 0.0), 0, 0), (-1, rng.uniform(-0.7, 0.7), 0.3), facets=2, spread=0.4)
+                    bm_chip(bm, rng, rng.randint(1, 3), (0.015, 0.045))
+                    bm_bevel(bm, 0.01)
+                    slip = rng.uniform(-0.03, 0.03) + (0.12 if rng.random() < 0.04 else 0.0)
+                    nrm = Vector((sx * math.sin(pitch), 0, math.cos(pitch)))
+                    M = Matrix.Translation(p + nrm * 0.05 + Vector((sx * slip * math.cos(pitch), 0, -slip * math.sin(pitch)))) @ \
+                        Matrix.Rotation(sx * (pitch - R(3.0)), 4, 'Y') @ Matrix.Rotation(R(rng.uniform(-1.5, 1.5)), 4, 'Z')
+                    Rf.add(bm, M)
+                y += w_
+            s += 0.48
+            row += 1
+    # 용마루 돌
+    y = YF + TW - 0.1
+    while y < YB - 0.5:
+        ln = min(rng.uniform(0.6, 0.8), YB - 0.38 - y)
+        poly = [(-0.3, -0.12), (0.3, -0.12), (0.0, 0.2)]
+        bm = bm_poly(poly, -ln / 2 + 0.02, ln / 2 - 0.02, 'y')
+        bm_chip(bm, rng, 2, (0.02, 0.05))
+        if not ((Vector((0.0, y)) - hole_c).length < 1.2):
+            Rf.add(bm, TR((0, y + ln / 2, ZR + 0.08), (0, R(rng.uniform(-2, 2)), 0)))
+        y += ln
+    walls.append(Rf.obj("crypt_roof"))
+
+    # ── 속 (건물 몸통) : 문 안쪽 어둠, 벽감, 지붕 구멍을 판다 ──
+    core = Acc()
+    zr_edge = ZEE + (XE - (XW - 0.2)) * math.tan(pitch) + 0.025 / math.cos(pitch)       # 판석 밑면과 겹치게 (얇은 틈이 굽기에서 검은 얼룩이 된다)
+    poly = [(-XW + 0.2, ZP - 0.2), (XW - 0.2, ZP - 0.2), (XW - 0.2, zr_edge), (0.0, ZR + 0.025 / math.cos(pitch)), (-XW + 0.2, zr_edge)]
+    core.add(bm_poly(poly, YF + 0.25, YB - 0.25, 'y'))
+    core.add(bm_box(2 * PX - 0.3, PYB - PYF - 0.3, ZP + 0.1), TR((0, (PYF + PYB) / 2, (ZP - 0.25) / 2 - 0.05)))
+    co = core.obj("crypt_core")
+    cutters = [zone_prism(arch_outline(WO, HS, RO, grow=0.0, z_bottom=ZP), YF - 0.1, YF + 0.32),
+               zone_prism(arch_outline(WI, HS, RI, grow=0.0, z_bottom=ZP), YF + 0.3, YF + 2.2),
+               chunk((hole_c.x, hole_c.y, ZR - 1.7), (1.05, 0.95, 1.5), rng, 10, (0.05, 0.2))]
+    for side in (-1, 1):
+        for nx in niche_x:
+            wy = 0.5 - nx if side < 0 else 0.5 + nx
+            a = Acc()
+            a.add(bm_poly(arch_outline(NW, NHS, NR, grow=0.0, z_bottom=NS), -0.35, 0.35, 'y'),
+                  TR((side * XW, wy, 0)) @ Matrix.Rotation(R(90), 4, 'Z'))
+            cutters.append(a.obj("niche_cut"))
+    cut(co, cutters, voxel=0.03)
+    walls.append(co)
+
+    # ── 앞벽 금 (문 아치 꼭대기에서 해골 아래로) + 떨어진 블록 ──
+    fallen = Acc()
+    ext = []
+    fallen_block(fallen, rng, (4.3, -1.4, 0), (0.7, 0.45, 0.4), k=k)
+    fallen_block(fallen, rng, (-4.4, 2.6, 0), (0.8, 0.5, 0.38), k=k)
+    fallen_block(fallen, rng, (4.5, 3.4, 0), (0.62, 0.5, 0.36), k=k)
+    rubble_pile(fallen, rng, (4.75, -3.6, 0), 0.85, 10, (0.2, 0.42), 0.5, extra=ext, k=k)
+    walls.append(fallen.obj("crypt_fallen"))
+
+    # ── 해골 부조 (날개) ──
+    SKZ, SKS = 5.92, 1.28
+    sk, eyes = skull_relief((0, YF - 0.1, SKZ), SKS, wings=True, rng=rng)
+    # ── 벽감 안: 항아리, 해골 ──
+    urns = []
+    a = Acc()
+    v, f = lathe([(0.0, 0.0), (0.12, 0.0), (0.13, 0.03), (0.08, 0.06), (0.08, 0.1), (0.15, 0.18), (0.19, 0.3), (0.17, 0.4),
+                  (0.1, 0.47), (0.08, 0.5), (0.11, 0.54), (0.11, 0.57), (0.0, 0.58)], 20, (-XW + 0.15, 0.5 - niche_x[1], NS - 0.01))
+    a.add_raw(v, f)
+    urns.append(a.obj("urn"))
+    sk2 = blobs([((0, 0, 0.12), (0.12, 0.14, 0.11)), ((0, -0.08, 0.06), (0.09, 0.07, 0.07)), ((0, -0.06, 0.0), (0.07, 0.06, 0.05))], 2, "nskull")
+    sk2.data.transform(TR((XW - 0.15, 0.5 + niche_x[0], NS - 0.02), (0, 0, R(100))))
+    urns.append(sk2)
+
+    body = join(walls + ext + [sk] + urns)
+    sculpt(body, 0.019 * VOX, STONE_LAYERS(1.4, wear=1.3, cracks=0.6), seed=111)
+    m = big_stone_mat("crypt_src", 'stone', moss=0.7, k=1.3, ao=0.6, streak=0.55, dirt_h=1.1, moss_h=1.5, dirt=0.7, streaks=0.6)
+    tint_near(m, (0, YF + 1.3, 2.2), 1.5, (0.012, 0.008, 0.02), 0.95)          # 문 안쪽 어둠
+    tint_near(m, (hole_c.x, hole_c.y, ZR - 1.9), 1.5, (0.015, 0.01, 0.025), 0.95)   # 꺼진 지붕 속 어둠
+    tint_near(m, (0, YF - 0.3, SKZ), 0.75, (0.3, 0.12, 0.5), 0.35)            # 눈빛에 물든 돌
+    tears(m, [(-0.13 * SKS, SKZ - 0.16 * SKS), (0.13 * SKS, SKZ - 0.16 * SKS)], 1.3, 0.05, 0.85)
+    set_mat(body, m)
+
+    # ── 철문 (왼쪽 닫힘, 오른쪽이 안으로 살짝 열려 어둠이 보인다) ──
+    iron = Acc()
+    iron_door_leaf(iron, WI / 2, HS, WI, HS, RI, -WI / 2, 1)
+    left = iron.obj("door_l"); left.data.transform(TR((0, YF + TW - 0.02, 0)))
+    iron2 = Acc()
+    iron_door_leaf(iron2, WI / 2, HS, WI, HS, RI, WI / 2, -1)
+    right = iron2.obj("door_r")
+    right.data.transform(TR((WI / 2, YF + TW - 0.02, 0)) @ Matrix.Rotation(R(-40), 4, 'Z') @ TR((-WI / 2, 0, 0)))
+    io = join([left, right])
+    ih = iron_high(io, 0.007, 112)
+    ih.data.materials[0] = iron_mat("crypt_iron_src", 112)
+
+    low = low_of(body, 17000)
+    vines = ivy_on(low, [((-XW - 0.6, YF - 0.55, ZP + 0.05), 3, 7.5, 9), ((-XW - 0.05, -1.4, ZP + 0.05), 5, 5.0, 6),
+                         ((-PX - 0.1, YF - 0.9, 0.05), 9, 3.0, 4)], 31, leaf=(0.07, 0.12), leaf_p=0.34,
+                   hangs=[((-2.4, YF - 0.12, ZE + 0.7), 1.6, (0, -1, 0)), ((-1.5, YF - 0.12, ZE + 1.55), 1.1, (0, -1, 0)),
+                          ((-XW - 0.1, -2.0, ZE - 0.3), 1.4, (-1, 0, 0)), ((-XW - 0.1, 1.6, ZE - 0.3), 0.9, (-1, 0, 0))])
+    webs = [web_dim((-WI / 2 - 0.02, YF + 0.36, HS + 0.15), (1, 0, 0), (0, 0, -1), 0.42)]
+    return finish_lm("crypt", [body, ih], [low, io], extras=[eyes] + vines + webs, far_extras=[eyes], size=2048, extr=0.08, lod1=0.35, lod2=0.12)
+
+
+# ═════════════════════════ 큰 구조물 부품 ═════════════════════════
+
+
+def watchtower_ruin_v2():
+    rng = random.Random(7707)
+    k = 1.25
+    gap = 0.045
+    RO, RI = 2.85, 1.95
+    TH = 0.9
+    def top(th):
+        return 9.0 + 2.9 * math.cos(th - R(125)) + 0.45 * math.sin(5 * th + 0.7) + 0.3 * math.sin(11 * th + 2.0) + 0.2 * math.sin(17 * th)
+    FRONT = R(270)
+    door = (FRONT, arch_outline(1.25, 2.15, 0.85, grow=0.4 + gap, z_bottom=-0.3, steps=8))
+    slits = [(R(205), 3.0, 4.3), (R(335), 4.1, 5.4), (R(55), 3.4, 4.7), (R(150), 7.4, 8.7), (R(15), 6.9, 8.0)]
+    holes = [door] + [(th, [(-0.28, z0 - 0.12), (0.28, z0 - 0.12), (0.28, z1 + 0.12), (-0.28, z1 + 0.12)]) for th, z0, z1 in slits]
+    win = (R(100), arch_outline(0.85, 9.6, 0.6, grow=0.32 + gap, z_bottom=8.2, steps=6))
+    holes.append(win)
+    st = Acc()
+    zs_o = [-0.2, 0.35] + [z for z in lin(0.35, 13.0, 31)][1:]
+    zs_o = [-0.2, 0.35]
+    while zs_o[-1] < 13:
+        zs_o.append(zs_o[-1] + rng.uniform(0.34, 0.46))
+    round_wall(st, rng, RO, 0.42, 1, zs_o, top, holes, k=k, gap=gap, missing=0.015, plinth=0.08)
+    round_wall(st, rng, RI, 0.4, -1, zs_o, top, holes, k=k, gap=gap, missing=0.02)
+    # 기울어진 굽 (밑동을 감싼 경사진 돌)
+    n = 22
+    for i in range(n):
+        a0, a1 = 2 * math.pi * i / n + 0.012, 2 * math.pi * (i + 1) / n - 0.012
+        if abs(wrap_pi((a0 + a1) / 2 - FRONT)) < 0.3:
+            continue
+        bm = bm_sector(RO - 0.3, RO + 0.42, a0, a1, -0.2, 0.62)
+        am = (a0 + a1) / 2
+        bm_cut(bm, Vector((math.cos(am), math.sin(am), 0)) * (RO + 0.05) + Vector((0, 0, 0.62)), (math.cos(am), math.sin(am), 0.9))
+        stone_blk(bm, rng, (1, 3), (0.03, 0.07), 0.014)
+        st.add(bm)
+    # 문 둘레 (홍예석 + 문설주), 위 창
+    Md = TR((math.cos(FRONT) * (RO - TH / 2), math.sin(FRONT) * (RO - TH / 2), 0)) @ Matrix.Rotation(FRONT + math.pi / 2, 4, 'Z')
+    for tag, bm, c in arch_stones(rng, 1.25, 2.15, 0.85, 0.4, 4, -TH / 2 - 0.08, TH / 2 + 0.08, gap, chips=(1, 2), k=k):
+        st.add(bm, Md)
+    jamb_stones(st, rng, 1.25, 0.0, 2.15, 0.4, -TH / 2 - 0.08, TH / 2 + 0.08, gap, hr=(0.34, 0.46), M=Md, k=k)
+    th_w = win[0]
+    Mw = TR((math.cos(th_w) * (RO - TH / 2), math.sin(th_w) * (RO - TH / 2), 0)) @ Matrix.Rotation(th_w + math.pi / 2, 4, 'Z')
+    for tag, bm, c in arch_stones(rng, 0.85, 9.6, 0.6, 0.32, 3, -TH / 2 - 0.06, TH / 2 + 0.06, gap, chips=(1, 2), k=1.0):
+        if c.z > top(th_w + c.x / RO) - 0.2:
+            bm.free(); continue
+        st.add(bm, Mw)
+    jambs_top(st, rng, 0.85, 8.2, 9.6, 0.32, -TH / 2 - 0.06, TH / 2 + 0.06, gap, (0.3, 0.42), Mw, 1.0, top=lambda x: top(th_w + x / RO))
+    bm = bm_box(1.6, TH + 0.2, 0.2); stone_blk(bm, rng, (2, 3), (0.02, 0.05), 0.012)
+    st.add(bm, Mw @ TR((0, 0, 8.1)))
+    so = st.obj("tower_stone")
+    core = ring_core(RI + 0.22, RO - 0.24, -0.2, top, 120, 0.28, 0.2, rng)
+    cz = []
+    a = Acc(); a.add(bm_poly(ccw(arch_outline(1.25, 2.15, 0.85, z_bottom=-0.5)), -1.5, 1.5, 'y'), Md); cz.append(a.obj("dz"))
+    a = Acc(); a.add(bm_poly(ccw(arch_outline(0.85, 9.6, 0.6, z_bottom=8.2)), -1.5, 1.5, 'y'), Mw); cz.append(a.obj("wz"))
+    for th, z0, z1 in slits:
+        Ms = TR((math.cos(th) * (RO - TH / 2), math.sin(th) * (RO - TH / 2), (z0 + z1) / 2)) @ Matrix.Rotation(th + math.pi / 2, 4, 'Z')
+        a = Acc(); a.add(bm_box(0.16, 3.0, z1 - z0), Ms); cz.append(a.obj("sz"))
+        a = Acc(); a.add(bm_box(0.6, 0.6, z1 - z0 + 0.1), Ms @ TR((0, 0.45, 0)), ); cz.append(a.obj("sz2"))     # 안쪽으로 벌어진 틈
+    kit.cut(core, cz)
+    # 무너진 돌: 낮은 쪽(앞 오른쪽) 바깥 더미, 안쪽 바닥
+    fl = Acc()
+    ext = []
+    rubble_pile(fl, rng, (2.6, -3.4, 0), 1.6, 16, (0.25, 0.55), 0.9, extra=ext, k=k)
+    rubble_pile(fl, rng, (0.4, 0.3, 0), 1.3, 12, (0.22, 0.45), 0.7, extra=ext, k=k)
+    for (x, y, sz) in ((4.2, -1.6, (0.6, 0.4, 0.38)), (3.5, -4.9, (0.55, 0.42, 0.36)), (-0.6, -4.4, (0.5, 0.38, 0.34)), (4.6, 0.8, (0.5, 0.4, 0.36))):
+        fallen_block(fl, rng, (x, y, 0), sz, k=k)
+    fo = fl.obj("tower_fallen")
+    rub = []
+    for i in range(70):
+        th = 2 * math.pi * (i + rng.random()) / 70
+        s_ = rng.uniform(0.12, 0.25)
+        p = Vector((math.cos(th) * (RO + RI) / 2, math.sin(th) * (RO + RI) / 2, top(th) - 0.2 + s_ * 0.2))
+        c = chunk((0, 0, 0), (s_, s_ * 0.8, s_ * 0.6), rng, 8)
+        c.data.transform(Matrix.Translation(p)); rub.append(c)
+    body = join([so, core, fo] + ext + rub)
+    pre = copy(body)
+    sculpt(body, 0.02 * VOX, STONE_LAYERS(1.4, wear=1.4, cracks=0.6), seed=77)
+    m = big_stone_mat("watchtower_src", 'stone', moss=0.8, k=1.3, ao=0.6, streak=0.6, dirt_h=1.0, moss_h=1.6, dirt=0.7, streaks=0.65)
+    set_mat(body, m)
+    # 썩은 나무 들보: 1층 마루 (가운데 하나 부러져 처짐), 바깥으로 삐져나온 토막, 쓰러져 기댄 들보
+    wd = Acc()
+    for y in (-0.9, 0.95):
+        x = math.sqrt(RI * RI - y * y) + 0.25
+        beam(wd, rng, (-x, y, 4.55), (x, y + rng.uniform(-0.05, 0.05), 4.55), 0.24, 0.28, ref=(0, 0, 1))
+    xm = math.sqrt(RI * RI) + 0.25
+    beam(wd, rng, (-xm, 0.05, 4.55), (0.15, 0.08, 4.35), 0.24, 0.28, ref=(0, 0, 1))           # 부러져 처진 들보
+    beam(wd, rng, (0.25, 0.12, 4.2), (1.05, 0.3, 2.3), 0.22, 0.26, ref=(0, 0, 1))
+    beam(wd, rng, (-1.2, -1.3, 0.05), (-0.2, -1.62, 3.4), 0.22, 0.26, ref=(0, 0, 1))            # 쓰러져 벽에 기댄 들보
+    for th, z in ((R(110), 9.2), (R(160), 9.0)):
+        p0 = Vector((math.cos(th) * (RI - 0.3), math.sin(th) * (RI - 0.3), z))
+        p1 = Vector((math.cos(th) * (RO + 0.75), math.sin(th) * (RO + 0.75), z - 0.08))
+        if top(th) > z + 0.4:
+            beam(wd, rng, p0, p1, 0.2, 0.22, ref=(0, 0, 1))
+    for i in range(6):                                                                         # 바닥 널 몇 장 (들보 위에 남은)
+        x = -1.2 + i * 0.27 + rng.uniform(-0.03, 0.03)
+        if i in (3,):
+            continue
+        y0_, y1_ = -1.25 + rng.uniform(0, 0.3), 1.2 - rng.uniform(0, 0.5)
+        beam(wd, rng, (x, y0_, 4.72), (x + rng.uniform(-0.04, 0.04), y1_, 4.72 + rng.uniform(-0.03, 0.03)), 0.24, 0.04, ref=(0, 0, 1))
+    wo = wd.obj("tower_wood")
+    wh = wood_high(wo, 0.006, 78, "tower_wood_src", pal=((0.02, 0.016, 0.018), (0.1, 0.075, 0.065), (0.24, 0.2, 0.18)))
+    low = low_coarse(pre, 0.06, 11000)
+    delete(pre)
+    vines = ivy_on(low, [((math.cos(R(140)) * (RO + 0.3), math.sin(R(140)) * (RO + 0.3), 0.05), 3, 7.0, 7),
+                         ((math.cos(R(60)) * (RO + 0.3), math.sin(R(60)) * (RO + 0.3), 0.05), 5, 3.5, 4)], 71, leaf=(0.06, 0.1), leaf_p=0.36,
+                   hangs=[((math.cos(R(120)) * (RO + 0.06), math.sin(R(120)) * (RO + 0.06), top(R(120)) - 0.3), 2.4, (math.cos(R(120)), math.sin(R(120)), 0)),
+                          ((math.cos(R(175)) * (RO + 0.06), math.sin(R(175)) * (RO + 0.06), top(R(175)) - 0.3), 1.6, (math.cos(R(175)), math.sin(R(175)), 0))])
+    return finish_lm("watchtower_ruin", [body, wh], [low, wo], extras=vines, far_extras=[], size=2048, extr=0.1, lod1=0.35, lod2=0.12)
+
+
+# ═════════════════════════ 2장으로 가는 거대한 관문 ═════════════════════════
+
+
+def cathedral_ruin_v2():
+    rng = random.Random(2202)
+    k = 2.2
+    gap = 0.11
+    XI, XO = 5.0, 6.1                 # 신랑 안쪽·바깥 벽면 (±x)
+    YF, YE = -16.0, 17.0              # 정면 바깥면, 동쪽 끝 바깥면
+    TF = 1.2                          # 정면 벽 두께
+    ZE = 15.0                         # 벽 높이 (처마)
+    hr, blen, skin = (0.55, 0.78), (0.9, 1.9), (0.42, 0.55)
+    bays = [YF + TF + 6.16 * i for i in range(6)]           # 칸 경계 (안쪽 기준)
+    centers = [(bays[i] + bays[i + 1]) / 2 for i in range(5)]
+    WW, WS, WH, WR, WT = 2.5, 4.4, 10.6, 2.7, 0.55          # 옆벽 창: 폭, 창턱, 아치 시작, 솟음, 홍예석 두께
+    hi_parts = []
+    glows = []
+    ym = (YF + YE) / 2
+    hl = (YE - YF) / 2
+
+    # ── 옆벽 둘 ──
+    side_tops = {
+        1: profile([(-hl, 14.6), (-12, 15.0), (-6, 14.4), (-2.0, 13.2), (0.5, 15.0), (6, 14.7), (9.5, 12.6), (12, 10.8), (14.5, 12.4), (hl, 11.0)]),
+        -1: profile([(-hl, 13.6), (-12, 14.2), (-7.5, 13.8), (-3.0, 12.9), (-1.0, 8.5), (0.6, 5.2), (2.5, 3.6), (5.0, 6.0), (7.0, 11.5), (9.0, 13.6), (12.5, 14.4), (hl, 13.0)]),
+    }
+    win_tracery = {1: (0, 2, 4), -1: (4,)}
+    for side in (1, -1):
+        M = TR((side * XO, ym, 0)) @ Matrix.Rotation(R(90 if side > 0 else -90), 4, 'Z')
+        Ws = Wall(rng, M, k=k, gap=gap, blen=blen, skin=skin, hr=hr, rot=0.6)
+        top = side_tops[side]
+        # 벽 좌표 x: 오른쪽 벽(side=1)은 월드 y 방향, 왼쪽 벽은 -y 방향
+        wx = [(c - ym) * side for c in centers]
+        holes = [[(x + cx, z) for x, z in arch_outline(WW, WH, WR, grow=WT + gap, z_bottom=WS - 0.3, steps=10)] for cx in wx]
+        zs = Ws.courses(-0.2, ZE + 0.6)
+        if side < 0:
+            Ws.cracks = [(crack_line(rng, ((bays[4] - ym) * side, 0.5), (0.2, 1.0), 9.0, 10), 0.09)]
+        Ws.face(-hl, hl, zs, 0.0, top=top, holes=holes, outward=-1, plinth=0.12, missing=0.02, broken=0.45)
+        ia, ib = sorted(((YF + TF - ym) * side, (YE - (XO - XI) - ym) * side))
+        Ws.face(ia, ib, zs, XO - XI, top=top, holes=holes, outward=1, missing=0.02, broken=0.45)
+        for i, cx in enumerate(wx):
+            Mw = TR((cx, 0, 0))
+            if top(cx) < WS + 1.0:
+                continue
+            for tag, bm, c in arch_stones(rng, WW, WH, WR, WT, 7, -0.04, XO - XI + 0.04, gap, chips=(1, 2), k=k):
+                if c.z > top(cx + c.x) - 0.2:
+                    bm.free(); continue
+                Ws.add_bm(bm, Mw)
+            jambs_top(Ws.acc, rng, WW, WS, WH, WT, -0.04, XO - XI + 0.04, gap, hr, Ws.M @ Mw, k, top=top, cx=cx)
+            bm = bm_box(WW + 2 * WT + 0.3, XO - XI + 0.3, 0.3); stone_blk(bm, rng, (2, 3), (0.04, 0.09), 0.02)
+            Ws.add_bm(bm, TR((cx, (XO - XI) / 2, WS - 0.2)))
+            if i in win_tracery[side] and top(cx) > WH + WR:
+                br = [((rng.uniform(-0.6, 0.6), WH + rng.uniform(0.5, 2.0)), 0.5)] if rng.random() < 0.6 else []
+                tr, lights = tracery(rng, WW, WS, WH, WR, (XO - XI) / 2 - 0.22, (XO - XI) / 2 + 0.22, Ws.M @ Mw, broken=br, k=k)
+                hi_parts.append(tr)
+                if side > 0:
+                    for L in lights[2:]:
+                        g = glass_shards(rng, L, 5, 0, (0.18, 0.35), normal=(1, 0, 0))
+                        if g:
+                            glows.append(g)
+        # 바깥 버팀벽 (칸 경계, 오른쪽은 플라잉 버트레스가 대신한다)
+        bo = Sub(Ws.acc, Ws.M)
+        for j, by in enumerate(bays[1:-1]):
+            bx = (by - ym) * side
+            tb = top(bx)
+            if side > 0:
+                bo.add(bm_box(1.3, 0.7, min(tb, 13.5)), TR((bx, -0.3, min(tb, 13.5) / 2)))     # 벽에 붙은 얕은 기둥 (날개 다리가 닿는 곳)
+                continue
+            hb = min(tb + 0.5, 12.5)
+            if hb < 3:
+                continue
+            stages = [(-0.2, hb * 0.45, 1.4, 1.9), (hb * 0.45, hb * 0.8, 1.25, 1.4), (hb * 0.8, hb, 1.1, 0.9)]
+            for (z0, z1, ww, dd) in stages:
+                pier_stack(bo, rng, bx, -dd / 2 + 0.2, ww, dd, z0, z1, k=k * 0.9, hr=hr, gap=gap)
+                bm = bm_wedge(ww + 0.15, dd + 0.15, 0.6); bm_chip(bm, rng, 2, (0.04, 0.09))
+                bo.add(bm, TR((bx, -dd / 2 + 0.2, z1 - 0.04)))
+        # 안쪽 벽기둥 (칸 경계, 늑골 아치가 시작되는 곳)
+        for by in bays[1:-1]:
+            bx = (by - ym) * side
+            zt = min(top(bx) - 0.3, 13.0)
+            if zt > 2.5:
+                half_column(bo, rng, bx, XO - XI + 0.12, 0.36, 0.0, zt, k=k * 0.8, cap=zt > 12.5)
+        hi_parts.append(Ws.acc.obj("cath_side"))
+        # 심
+        cp = core_poly(-hl + 0.3, hl - 0.3, top, -0.3, step=0.4, drop=0.3, jag=0.25, rng=rng)
+        a = Acc(); a.add(bm_poly(ccw(cp), 0.3, XO - XI - 0.3, 'y'), M)
+        co = a.obj("cath_core")
+        kit.cut(co, [zone_prism(arch_outline(WW, WH, WR, grow=0.0, z_bottom=WS), -0.5, 2.0, M @ TR((cx, 0, 0))) for cx in wx])
+        hi_parts.append(co)
+        hi_parts += top_rubble(rng, top, -hl + 0.6, hl - 0.6, 0.0, XO - XI, 70, M, k=k * 0.8, drop=0.2)
+
+    # ── 정면 (박공, 장미창, 정문) ──
+    Mf = TR((0, YF, 0))
+    Wf = Wall(rng, Mf, k=k, gap=gap, blen=blen, skin=skin, hr=hr, rot=0.6)
+    ZA = 22.5
+    ftop = profile([(-XO, 30), (-2.4, 30), (-1.2, 21.0), (0.4, 19.6), (1.6, 20.4), (3.2, 19.0), (XO, 30)])
+    fclip = gable_clip(-XO - 0.6, XO + 0.6, ZE, 0.0, ZA)
+    PW, PH, PR, PT = 3.4, 4.8, 3.0, 0.62               # 정문 안쪽 겹
+    PWO = PW + 2 * PT + 0.1
+    pw2, pr2 = arch_grow(PW, PH, PR, PT + gap)
+    RC, RR, RT = 13.3, 3.0, 0.62                        # 장미창 중심 높이, 반지름, 테 두께
+    holes = [arch_outline(pw2, PH, pr2, grow=PT + gap, z_bottom=-0.3), circle_poly(0, RC, RR + RT + gap, 32)]
+    zs = Wf.courses(-0.2, ZA + 0.5)
+    Wf.cracks = [(crack_line(rng, (1.2, PH + PR + 1.5), (0.25, 1.0), 3.0, 6), 0.08)]
+    Wf.face(-XO - 0.6, XO + 0.6, zs, 0.0, top=ftop, holes=holes, clip=fclip, plinth=0.12, missing=0.015)
+    Wf.face(-XI, XI, zs, TF, top=ftop, holes=holes, clip=fclip, outward=1, missing=0.02)
+    for (w_, rise, T_, y0_, y1_) in ((PW, PR, PT, 0.55, TF + 0.04), (pw2, pr2, PT, -0.06, 0.6)):
+        for tag, bm, c in arch_stones(rng, w_, PH, rise, T_, 7, y0_, y1_, gap, chips=(1, 2), k=k):
+            Wf.add_bm(bm, Matrix.Identity(4))
+        jamb_stones(Wf.acc, rng, w_, 0.0, PH, T_, y0_, y1_, gap, hr=hr, M=Wf.M, k=k)
+    wh, rh = arch_grow(pw2, PH, pr2, PT + gap)
+    for tag, bm, c in arch_stones(rng, wh, PH, rh, 0.26, 9, -0.25, 0.05, 0.04, chips=(0, 1), k=1.4):
+        Wf.add_bm(bm, Matrix.Identity(4))
+    for sx in (-1, 1):
+        x = sx * (pw2 / 2 - 0.05)
+        half_column(Sub(Wf.acc, Mf), rng, x, 0.55, 0.24, 0.0, PH - 0.45, k=k * 0.7)
+    # 장미창: 바깥 테 (돌 한 바퀴) + 바퀴살 창살 + 가운데 고리
+    ring_stones(Wf.acc, rng, 0, RC, RR, RR + RT, 20, -0.05, TF + 0.05, gap, Mf, skip=(3,), k=k, drop=(4,))
+    ring_stones(Wf.acc, rng, 0, RC, RR + RT + 0.02, RR + RT + 0.3, 24, -0.25, 0.05, 0.05, Mf, skip=(2, 3, 4), k=1.3)
+    ring_stones(Wf.acc, rng, 0, RC, 0.55, 0.95, 8, TF / 2 - 0.25, TF / 2 + 0.25, 0.05, Mf, k=1.4)
+    ring_stones(Wf.acc, rng, 0, RC, 1.85, 2.1, 16, TF / 2 - 0.2, TF / 2 + 0.2, 0.05, Mf, skip=(5, 6, 7), k=1.2)
+    spokes_missing = (2, 3, 4, 9)
+    for i in range(12):
+        if i in spokes_missing:
+            continue
+        a_ = 2 * math.pi * (i + 0.5) / 12
+        L = RR + 0.1 - 0.9
+        bm = bm_box(L, 0.4, 0.24)
+        if i == 5:
+            bm_break(bm, rng, (L * 0.15, 0, 0), (1, 0.3, 0.2), facets=3, spread=0.4)
+        stone_blk(bm, rng, (1, 1), (0.02, 0.05), 0.012)
+        Wf.add_bm(bm, TR((math.cos(a_) * (0.9 + L / 2), TF / 2, RC + math.sin(a_) * (0.9 + L / 2)), (0, -a_, 0)))
+    # 장미창 안 희미한 영혼 빛: 가운데 고리 안 원판 + 바깥 칸에 남은 유리 조각
+    gd = mesh_from("rose_core", [Mvec for Mvec in [Mf @ Vector((0.5 * math.cos(2 * math.pi * i / 16), TF / 2, RC + 0.5 * math.sin(2 * math.pi * i / 16))) for i in range(16)]], [tuple(range(16))])
+    glows.append(glow(gd, 'Glow_Soul'))
+    for i in range(12):
+        if i in spokes_missing or rng.random() < 0.35:
+            continue
+        a_ = 2 * math.pi * i / 12
+        pts = [Mf @ Vector((math.cos(a_ + d) * rr, TF / 2 + 0.03, RC + math.sin(a_ + d) * rr)) for d, rr in ((-0.18, 2.2), (0.18, 2.2), (0.16, 2.95), (-0.16, 2.95))]
+        g = glass_shards(rng, pts, 3, 0, (0.25, 0.5), normal=(0, -1, 0))
+        if g:
+            glows.append(g)
+    # 정면 오른쪽 모서리 큰 버팀벽 (꼭대기 뾰족탑은 부러졌다)
+    bf = Sub(Wf.acc, Mf)
+    for (z0, z1, ww, dd) in ((-0.2, 7.0, 2.2, 2.2), (7.0, 13.5, 1.8, 1.8), (13.5, 18.5, 1.45, 1.45)):
+        pier_stack(bf, rng, XO + 0.3, -0.2 - (dd - 2.2) * 0.0, ww, dd, z0, z1, k=k * 0.9, hr=hr, gap=gap)
+        bm = bm_wedge(ww + 0.15, dd + 0.15, 0.7); bm_chip(bm, rng, 2, (0.04, 0.09))
+        bf.add(bm, TR((XO + 0.3, -0.2, z1 - 0.05)))
+    bm = bm_box(1.0, 1.0, 1.6)
+    bm_break(bm, rng, (0.1, 0, 0.3), (0.6, -0.5, 1), facets=3, spread=0.6, jitter=0.1)
+    stone_blk(bm, rng, (2, 4), (0.05, 0.12), 0.02)
+    bf.add(bm, TR((XO + 0.3, -0.2, 19.3)))
+    hi_parts.append(Wf.acc.obj("cath_front"))
+    fcore = core_poly(-XO + 0.3, XO - 0.3, lambda x: min(ftop(x), ZE + (ZA - ZE) * (1 - abs(x) / (XO + 0.6))), -0.3, 0.4, 0.3, 0.25, rng)
+    a = Acc(); a.add(bm_poly(ccw(fcore), 0.35, TF - 0.35, 'y'), Mf)
+    co = a.obj("front_core")
+    kit.cut(co, [zone_prism(arch_outline(pw2, PH, pr2, grow=0.0, z_bottom=-0.5), -0.5, 2.0, Mf),
+                 zone_prism(arch_outline(PW, PH, PR, grow=0.0, z_bottom=-0.5), -0.5, 2.0, Mf),
+                 zone_prism(circle_poly(0, RC, RR, 32), -0.5, 2.0, Mf)])
+    hi_parts.append(co)
+
+    # ── 동쪽 끝 벽 (큰 창, 오른쪽이 무너졌다) ──
+    Me = TR((0, YE, 0)) @ Matrix.Rotation(R(180), 4, 'Z')
+    We = Wall(rng, Me, k=k, gap=gap, blen=blen, skin=skin, hr=hr, rot=0.6)
+    etop = profile([(-XO, 16.5), (-3.0, 18.5), (-1.0, 16.0), (0.8, 9.5), (2.5, 6.0), (4.5, 4.2), (XO, 5.0)])
+    EW, EH, ER = 4.4, 10.5, 4.0
+    eholes = [arch_outline(EW, EH, ER, grow=WT + gap, z_bottom=3.6)]
+    zs = We.courses(-0.2, 19)
+    We.face(-XO, XO, zs, 0.0, top=etop, holes=eholes, plinth=0.12, missing=0.02)
+    We.face(-XI, XI, zs, XO - XI, top=etop, holes=eholes, outward=1, missing=0.02)
+    for tag, bm, c in arch_stones(rng, EW, EH, ER, WT, 9, -0.04, XO - XI + 0.04, gap, chips=(1, 2), k=k):
+        if c.z > etop(c.x) - 0.3:
+            bm.free(); continue
+        We.add_bm(bm, Matrix.Identity(4))
+    jambs_top(We.acc, rng, EW, 4.0, EH, WT, -0.04, XO - XI + 0.04, gap, hr, We.M, k, top=etop)
+    hi_parts.append(We.acc.obj("cath_east"))
+    a = Acc(); a.add(bm_poly(ccw(core_poly(-XO + 0.3, XO - 0.3, etop, -0.3, 0.4, 0.3, 0.25, rng)), 0.3, XO - XI - 0.3, 'y'), Me)
+    co = a.obj("east_core")
+    kit.cut(co, [zone_prism(arch_outline(EW, EH, ER, grow=0.0, z_bottom=4.0), -0.5, 2.0, Me)])
+    hi_parts.append(co)
+    hi_parts += top_rubble(rng, etop, -XO + 0.5, XO - 0.5, 0.0, XO - XI, 14, Me, k=k * 0.8, drop=0.2)
+
+    # ── 종탑 (앞 왼쪽, 위가 반쯤 무너졌다) ──
+    TX0, TX1, TY0, TY1, TT = -11.8, -XO, YF - 0.4, YF - 0.4 + 5.7, 1.25
+    tcx, tcy = (TX0 + TX1) / 2, (TY0 + TY1) / 2
+    tw = TX1 - TX0
+    ttops = [profile([(-tw / 2, 30.5), (-1.2, 29.6), (0.2, 27.0), (1.4, 25.2), (tw / 2, 24.0)]),       # 앞
+             profile([(-tw / 2, 24.0), (-0.5, 23.2), (1.0, 25.5), (tw / 2, 26.8)]),                     # 오른쪽 (신랑 쪽)
+             profile([(-tw / 2, 26.8), (0.0, 25.0), (tw / 2, 27.6)]),                                  # 뒤
+             profile([(-tw / 2, 27.6), (0.5, 29.2), (tw / 2, 30.5)])]                                  # 왼쪽 (바깥)
+    # 각 면: 바깥면 위치와 회전 (면 좌표 x 는 바깥에서 볼 때 왼→오)
+    tfaces = [TR((tcx, TY0, 0)), TR((TX1, tcy, 0)) @ Matrix.Rotation(R(90), 4, 'Z'),
+              TR((tcx, TY1, 0)) @ Matrix.Rotation(R(180), 4, 'Z'), TR((TX0, tcy, 0)) @ Matrix.Rotation(R(-90), 4, 'Z')]
+    BW, BS, BH, BR = 1.35, 20.6, 23.6, 1.55          # 종 칸 창
+    for fi, (Mt, ttop) in enumerate(zip(tfaces, ttops)):
+        Wt = Wall(rng, Mt, k=k, gap=gap, blen=blen, skin=skin, hr=hr, rot=0.6)
+        holes = [[(x + bx, z) for x, z in arch_outline(BW, BH, BR, grow=0.45 + gap, z_bottom=BS - 0.3)] for bx in (-1.2, 1.2)]
+        if fi == 0:
+            holes.append(arch_outline(1.7, 3.2, 1.6, grow=0.5 + gap, z_bottom=-0.3))         # 아래 작은 문
+            holes.append([(x, z) for x, z in arch_outline(0.8, 11.5, 0.9, grow=0.4 + gap, z_bottom=9.2)])   # 가는 창
+        zs = Wt.courses(-0.2, 31.5)
+        Wt.face(-tw / 2, tw / 2, zs, 0.0, top=ttop, holes=holes, plinth=0.12, missing=0.015)
+        Wt.face(-tw / 2 + TT, tw / 2 - TT, zs, TT, top=ttop, holes=holes, outward=1, missing=0.02)
+        for bx in (-1.2, 1.2):
+            if ttop(bx) < BH + 0.5:
+                continue
+            Mw = TR((bx, 0, 0))
+            for tag, bm, c in arch_stones(rng, BW, BH, BR, 0.45, 4, -0.04, TT + 0.04, gap, chips=(1, 2), k=k * 0.8):
+                if c.z > ttop(bx + c.x) - 0.25:
+                    bm.free(); continue
+                Wt.add_bm(bm, Mw)
+            jambs_top(Wt.acc, rng, BW, BS, BH, 0.45, -0.04, TT + 0.04, gap, hr, Wt.M @ Mw, k * 0.8, top=ttop, cx=bx)
+            bm = bm_box(BW + 1.1, TT + 0.3, 0.32); stone_blk(bm, rng, (2, 3), (0.04, 0.08), 0.02)
+            Wt.add_bm(bm, TR((bx, TT / 2, BS - 0.2)))
+        if fi == 0:
+            for tag, bm, c in arch_stones(rng, 1.7, 3.2, 1.6, 0.5, 4, -0.04, TT + 0.04, gap, chips=(1, 2), k=k * 0.8):
+                Wt.add_bm(bm, Matrix.Identity(4))
+            jamb_stones(Wt.acc, rng, 1.7, 0.0, 3.2, 0.5, -0.04, TT + 0.04, gap, hr=hr, M=Wt.M, k=k * 0.8)
+            for tag, bm, c in arch_stones(rng, 0.8, 11.5, 0.9, 0.4, 3, -0.04, TT + 0.04, gap, chips=(1, 2), k=k * 0.7):
+                Wt.add_bm(bm, Matrix.Identity(4))
+            jamb_stones(Wt.acc, rng, 0.8, 9.2, 11.5, 0.4, -0.04, TT + 0.04, gap, hr=hr, M=Wt.M, k=k * 0.7)
+        # 돌림띠 (층 경계)
+        for zb in (10.2, 20.2):
+            if ttop(0) < zb + 0.5:
+                continue
+            x = -tw / 2 - 0.25
+            while x < tw / 2 + 0.2:
+                ln = min(rng.uniform(1.0, 1.6), tw / 2 + 0.25 - x)
+                bm = bm_box(ln - gap, 0.75, 0.42); stone_blk(bm, rng, (1, 3), (0.04, 0.08), 0.02)
+                Wt.add_bm(bm, TR((x + ln / 2, 0.15, zb)))
+                x += ln
+        hi_parts.append(Wt.acc.obj("tower_wall"))
+        a = Acc()
+        cp = core_poly(-tw / 2 + 0.3, tw / 2 - 0.3, ttop, -0.3, 0.4, 0.3, 0.25, rng)
+        a.add(bm_poly(ccw(cp), 0.35, TT - 0.35, 'y'), Mt)
+        co = a.obj("tower_core")
+        cz = [zone_prism(arch_outline(BW, BH, BR, z_bottom=BS), -0.5, 2.0, Mt @ TR((bx, 0, 0))) for bx in (-1.2, 1.2)]
+        if fi == 0:
+            cz += [zone_prism(arch_outline(1.7, 3.2, 1.6, z_bottom=-0.5), -0.5, 2.0, Mt), zone_prism(arch_outline(0.8, 11.5, 0.9, z_bottom=9.2), -0.5, 2.0, Mt)]
+        kit.cut(co, cz)
+        hi_parts.append(co)
+        hi_parts += top_rubble(rng, ttop, -tw / 2 + 0.5, tw / 2 - 0.5, 0.0, TT, 10, Mt, k=k * 0.8, drop=0.2)
+    # 탑 모서리 버팀벽 (앞 두 모서리, 바깥 뒤 모서리)
+    tb = Acc()
+    for (cx_, cy_, out) in ((TX0, TY0, (-1, -1)), (TX1, TY0, (1, -1)), (TX0, TY1, (-1, 1))):
+        for (z0, z1, ww) in ((-0.2, 8.0, 1.5), (8.0, 15.5, 1.25), (15.5, 21.0, 1.0)):
+            for d in ((out[0], 0), (0, out[1])):
+                if out[0] > 0 and d[0] > 0:
+                    continue                       # 신랑 벽 쪽으로는 내지 않는다
+                px = cx_ + d[0] * 0.6 - (0 if d[0] else out[0] * (ww / 2 - 0.35))
+                py = cy_ + d[1] * 0.6 - (0 if d[1] else out[1] * (ww / 2 - 0.35))
+                w1, d1 = (1.2, ww) if d[0] else (ww, 1.2)
+                pier_stack(tb, rng, px, py, w1, d1, z0, z1, k=k * 0.85, hr=hr, gap=gap)
+                bm = bm_wedge(ww + 0.1, 1.3, 0.55); bm_chip(bm, rng, 2, (0.04, 0.08))
+                ang = math.atan2(d[1], d[0]) + math.pi / 2
+                tb.add(bm, TR((px, py, z1 - 0.04), (0, 0, ang)))
+    hi_parts.append(tb.obj("tower_buttress"))
+
+    # ── 플라잉 버트레스 (오른쪽 셋) + 독립 기둥 ──
+    fb = Acc()
+    for j, by in enumerate(bays[1:5]):
+        PX = XO + 4.1
+        if j == 3:
+            # 마지막 것은 날개 다리가 무너지고 기둥만 남았다
+            pier_stack(fb, rng, PX, by, 1.6, 1.9, -0.2, 8.5, k=k * 0.9, hr=hr, gap=gap)
+            top_b = bm_box(1.6, 1.9, 0.8)
+            bm_break(top_b, rng, (0.1, 0, 0.1), (0.5, 0.4, 1), facets=3, spread=0.6)
+            stone_blk(top_b, rng, (2, 4), (0.05, 0.1), 0.02)
+            fb.add(top_b, TR((PX, by, 8.9)))
+            continue
+        zt = pier_stack(fb, rng, PX, by, 1.6, 1.9, -0.2, 12.8, k=k * 0.9, hr=hr, gap=gap)
+        bm = bm_wedge(1.75, 2.05, 0.6); bm_chip(bm, rng, 2, (0.04, 0.08))
+        fb.add(bm, TR((PX, by, zt - 0.05), (0, 0, R(90))))
+        t = pinnacle(fb, rng, PX, by, zt + 0.4, 0.95, 1.4, 2.6, broken=(j == 1), k=k * 0.8)
+        if t is not None:
+            bm_break(t, rng, (0, 0, 1.6), (0.3, 0.4, 1), facets=2, spread=0.4)
+            fb.add(t, TR((PX + 2.2, by - 1.0, 0.55), (R(84), R(10), R(-30))))
+            bm = bm_box(0.95, 0.95, 0.9)
+            bm_break(bm, rng, (0.1, 0, 0.2), (0.6, -0.5, 1), facets=3, spread=0.6)
+            stone_blk(bm, rng, (2, 3), (0.04, 0.09), 0.02)
+            fb.add(bm, TR((PX, by, zt + 0.4 + 0.45)))
+        flyer(Sub(fb, TR((0, by, 0))), rng, XO - 0.2, PX - 0.75, 14.2, 12.3, 11.4, 8.9, -0.5, 0.5, n=7, gap=gap, k=k * 0.8)
+    hi_parts.append(fb.obj("cath_flyers"))
+
+    # ── 남은 늑골 아치 (신랑을 가로지른다) ──
+    rb = Acc()
+    for j, by in enumerate(bays[1:5]):
+        if j == 1:
+            continue                      # 무너진 벽과 함께 떨어졌다
+        skip = ()
+        if j == 3:
+            skip = tuple(range(4, 9)) + (999,) + tuple(100 + i for i in range(6, 9))      # 반쯤 무너진 늑골
+        lt = side_tops[-1]((by - ym) * -1)
+        rt = side_tops[1]((by - ym))
+        if lt < 12.5:
+            skip = skip + tuple(100 + i for i in range(9))
+        if rt < 12.5:
+            skip = skip + tuple(range(9))
+        if len(skip) >= 18:
+            continue
+        for tag, bm, c in arch_stones(rng, 2 * XI - 0.3, 13.2, 5.8, 0.85, 9, -0.38, 0.38, gap, skip=skip, chips=(1, 2), k=k):
+            rb.add(bm, TR((0, by, 0)))
+    hi_parts.append(rb.obj("cath_ribs"))
+
+    # ── 바닥 판석, 정문 계단, 무너진 돌 ──
+    fl = Acc()
+    y = YF + TF + 0.05
+    while y < YE - (XO - XI) - 0.3:
+        dy = min(rng.uniform(1.0, 1.4), YE - (XO - XI) - y)
+        x = -XI + rng.uniform(-0.3, 0.0)
+        while x < XI - 0.2:
+            dx = min(rng.uniform(1.0, 1.6), XI - x)
+            if rng.random() > 0.12:
+                bm = bm_box(dx - 0.07, dy - 0.07, 0.25)
+                if rng.random() < 0.2:
+                    bm_break(bm, rng, (rng.uniform(-0.2, 0.2), 0, 0), (rng.choice((-1, 1)), rng.uniform(-0.8, 0.8), 0.25), facets=2)
+                stone_blk(bm, rng, (1, 3), (0.03, 0.07), 0.015, flakes=(0, 1))
+                tl = 2.5 if rng.random() < 0.25 else 0.7
+                fl.add(bm, TR((x + dx / 2, y + dy / 2, -0.06 + rng.uniform(-0.04, 0.03)), (R(rng.uniform(-tl, tl)), R(rng.uniform(-tl, tl)), R(rng.uniform(-1.5, 1.5)))))
+            x += dx
+        y += dy
+    for i in range(2):
+        x = -3.6
+        while x < 3.6 - 0.3:
+            ln = min(rng.uniform(1.1, 1.8), 3.6 - x)
+            bm = bm_box(ln - 0.07, 0.9 + (0.5 if i == 0 else 0), 0.25 + 0.22 * (2 - i))
+            stone_blk(bm, rng, (2, 4), (0.04, 0.09), 0.018)
+            fl.add(bm, TR((x + ln / 2, YF - 0.45 - 0.85 * i - (0.25 if i == 0 else 0), (0.22 * (2 - i) - 0.25) / 2 + 0.06)))
+            x += ln
+    ext = []
+    for (cx_, cy_, r_, n_, h_) in ((-7.6, -3.0, 3.2, 22, 2.2), (-3.2, -1.5, 2.6, 16, 1.4), (2.5, 13.0, 2.2, 12, 1.2),
+                                   (4.8, 15.5, 2.6, 14, 1.6), (-1.0, 8.0, 1.6, 8, 0.8), (8.0, 15.0, 2.0, 10, 1.1),
+                                   (0.5, -9.0, 1.4, 7, 0.7), (-8.8, 4.0, 1.8, 9, 0.9)):
+        rubble_pile(fl, rng, (cx_, cy_, 0), r_, n_, (0.45, 1.0), h_, extra=ext, k=k)
+    for (x, y, sz, rz) in ((-2.0, 3.0, (1.2, 0.8, 0.75), 0.4), (1.5, -2.5, (1.0, 0.75, 0.7), 1.2), (3.6, 9.0, (1.3, 0.85, 0.7), 2.0),
+                           (-7.4, -8.5, (1.1, 0.8, 0.7), 0.7), (-9.6, 1.5, (1.0, 0.8, 0.65), 2.4), (8.5, 6.0, (1.2, 0.85, 0.7), 0.2),
+                           (-2.8, -11.5, (0.9, 0.7, 0.6), 1.7), (6.9, -18.0, (1.0, 0.7, 0.6), 0.9)):
+        fallen_block(fl, rng, (x, y, 0), sz, rot_z=rz, k=k)
+    # 무너진 늑골 토막 (바닥에)
+    for (x, y, rz) in ((0.8, 10.6, 0.3), (-1.4, 11.4, 1.1), (2.2, 12.0, 2.0)):
+        bm = bm_box(1.3, 0.8, 0.85)
+        bm_break(bm, rng, (0.4, 0, 0), (1, 0.3, 0.2), facets=3, spread=0.5)
+        stone_blk(bm, rng, (2, 4), (0.05, 0.1), 0.02)
+        fl.add(bm, TR((x, y, 0.3), (R(rng.uniform(-20, 20)), R(rng.uniform(-15, 15)), rz)))
+    hi_parts.append(fl.obj("cath_floor"))
+    hi_parts += ext
+
+    # 조각 (부분이 많아 한 번에 리메시)
+    tot_area = sum(sum(p.area for p in o.data.polygons) for o in hi_parts)
+    print("CATH parts", len(hi_parts), "area %.0f m2" % tot_area)
+    body = join(hi_parts)
+    pre = copy(body)
+    sculpt(body, 0.055 * VOX, STONE_LAYERS(2.6, wear=1.4, cracks=0.65), seed=221)
+    m = big_stone_mat("cathedral_src", 'stone', moss=0.8, k=2.2, ao=1.0, streak=0.6, dirt_h=1.8, moss_h=2.6, dirt=0.7, streaks=0.65)
+    tint_near(m, (0, YF + 0.5, RC), 3.2, (0.32, 0.14, 0.5), 0.3)          # 장미창 둘레 영혼 빛에 물든 돌
+    set_mat(body, m)
+    low = low_coarse(pre, 0.16, 24000, floor=20)
+    delete(pre)
+    vines = ivy_on(low, [((-XO - 0.3, -6.0, 0.05), 4, 9.0, 7), ((-XO - 0.3, 6.0, 0.05), 6, 6.0, 5),
+                         ((TX0 - 0.3, TY0 + 2.0, 0.05), 8, 8.0, 6), ((XO + 0.3, 12.5, 0.05), 10, 5.0, 5),
+                         ((-XI + 0.3, 10.0, 0.1), 12, 4.0, 4)], 41, leaf=(0.1, 0.16), leaf_p=0.24,
+                   hangs=[((-2.0, YF - 0.3, 18.0), 3.5, (0, -1, 0)), ((3.0, YF - 0.3, 16.5), 2.4, (0, -1, 0)),
+                          ((XO + 0.2, -5.0, 14.0), 3.0, (1, 0, 0)), ((XO + 0.2, 6.0, 14.0), 2.2, (1, 0, 0))], step=0.06)
+    return finish_lm("cathedral_ruin", [body], [low], extras=glows + vines, far_extras=glows, size=2048, extr=0.26, lod1=0.35, lod2=0.12)
+
+
+# ═════════════════════════ 석상 부품 ═════════════════════════
+
+
+def gate_great_v2():
+    rng = random.Random(8808)
+    k = 1.7
+    gap = 0.085
+    hr, blen, skin = (0.46, 0.62), (0.8, 1.6), (0.4, 0.5)
+    runes = []                                  # 룬을 새긴 돌: 따로 곱게 조각한다 (거친 리메시가 홈을 메워 발광이 묻힌다)
+    TX0, TX1, TY = 3.5, 8.0, 2.6               # 탑: x 3.5~8.0 (양쪽), y ±2.6
+    ZT = 13.0                                  # 탑 벽 높이 (흉벽 아래)
+    GY = 1.25                                  # 문 벽 반두께
+    ZG = 11.0                                  # 문 벽 높이
+    AW, AH, AR, AT = 5.0, 5.4, 3.6, 0.85       # 문 아치
+    parts = []
+    glows = []
+    # ── 탑 둘 ──
+    for sx in (-1, 1):
+        xc = sx * (TX0 + TX1) / 2
+        tw = TX1 - TX0
+        ttop = profile([(-3, ZT), (3, ZT)])
+        faces = [(TR((xc, -TY, 0)), tw, ttop), (TR((xc, TY, 0)) @ Matrix.Rotation(R(180), 4, 'Z'), tw, ttop),
+                 (TR((sx * TX1, 0, 0)) @ Matrix.Rotation(R(90 * sx), 4, 'Z'), 2 * TY, ttop),
+                 (TR((sx * TX0, 0, 0)) @ Matrix.Rotation(R(-90 * sx), 4, 'Z'), 2 * TY, ttop)]
+        for fi, (M, w_, tp) in enumerate(faces):
+            W_ = Wall(rng, M, k=k, gap=gap, blen=blen, skin=skin, hr=hr, rot=0.6)
+            if fi == 0 and sx < 0:
+                W_.cracks = [(crack_line(rng, (0.9, 0.3), (0.3, 1.0), 6.5, 9), 0.07)]
+            if fi == 2:
+                W_.cracks = [(crack_line(rng, (-0.6, 5.0), (-0.2, 1.0), 6.0, 8), 0.06)]
+            holes = []
+            if fi == 0:
+                holes = [[(-0.32, 8.0), (0.32, 8.0), (0.32, 9.6), (-0.32, 9.6)]]
+            if fi == 3:
+                # 문 벽이 붙는 안쪽 면: 문 벽 높이까지는 비워 둔다
+                holes = [[(-GY - 0.05, -0.5), (GY + 0.05, -0.5), (GY + 0.05, ZG - 0.2), (-GY - 0.05, ZG - 0.2)]]
+            W_.face(-w_ / 2 - 0.3, w_ / 2 + 0.3, W_.courses(-0.2, ZT), 0.0, holes=holes, plinth=0.1, missing=0.015)
+            # 흉벽 (총안 사이 돌)
+            x = -w_ / 2
+            i = 0
+            while x < w_ / 2 - 0.3:
+                mw = 0.95 if i % 2 == 0 else 0.6
+                if i % 2 == 0 and not (sx > 0 and fi in (0, 2) and x > 0.2 and rng.random() < 0.6):
+                    hh = 1.05 if rng.random() > 0.2 else rng.uniform(0.4, 0.7)
+                    bm = bm_box(min(mw, w_ / 2 - x) - gap, 0.62, hh)
+                    if hh > 0.9 and rng.random() < 0.35:
+                        bm_break(bm, rng, (0.1, 0, 0.3), (rng.uniform(-1, 1), -0.3, 1), facets=3, spread=0.5)
+                    stone_blk(bm, rng, (2, 4), (0.03 * k, 0.07 * k), 0.016 * k)
+                    W_.add_bm(bm, TR((x + mw / 2, 0.31, ZT + 0.22 + hh / 2)))
+                x += mw
+                i += 1
+            # 흉벽 아래 돌림띠 (내민 띠)
+            x = -w_ / 2 - 0.35
+            while x < w_ / 2 + 0.3:
+                ln = min(rng.uniform(0.9, 1.4), w_ / 2 + 0.35 - x)
+                bm = bm_box(ln - gap, 0.75, 0.32); stone_blk(bm, rng, (1, 3), (0.03, 0.07), 0.016)
+                W_.add_bm(bm, TR((x + ln / 2, 0.22, ZT + 0.06)))
+                x += ln
+            parts.append(W_.acc.obj("gate_tower"))
+        core = Acc()
+        core.add(bm_box(tw - 0.5, 2 * TY - 0.5, ZT + 0.4), TR((xc, 0, (ZT + 0.4) / 2 - 0.2)))
+        co = core.obj("tower_core")
+        kit.cut(co, [zone_prism([(-0.2, 8.1), (0.2, 8.1), (0.2, 9.5), (-0.2, 9.5)], -0.5, 1.0, TR((xc, -TY, 0)))])
+        parts.append(co)
+        # 굽 (밑동 경사돌)
+        bt = Acc()
+        for (M, w_) in ((TR((xc, -TY, 0)), tw), (TR((sx * TX1, 0, 0)) @ Matrix.Rotation(R(90 * sx), 4, 'Z'), 2 * TY),
+                        (TR((xc, TY, 0)) @ Matrix.Rotation(R(180), 4, 'Z'), tw)):
+            x = -w_ / 2 - 0.45
+            while x < w_ / 2 + 0.4:
+                ln = min(rng.uniform(0.9, 1.5), w_ / 2 + 0.45 - x)
+                bm = bm_wedge(ln - gap, 0.95, 1.25)
+                bm_chip(bm, rng, 2, (0.04, 0.08)); bm_bevel(bm, 0.02)
+                bt.add(bm, M @ TR((x + ln / 2, -0.2, -0.2)))
+                x += ln
+        parts.append(bt.obj("tower_batter"))
+    # ── 문 벽 (가운데, 아치) ──
+    arch = Acc()
+    for sy, M in ((-1, TR((0, -GY, 0))), (1, TR((0, GY, 0)) @ Matrix.Rotation(R(180), 4, 'Z'))):
+        W_ = Wall(rng, M, k=k, gap=gap, blen=blen, skin=skin, hr=hr, rot=0.6)
+        if sy < 0:
+            W_.cracks = [(crack_line(rng, (1.8, AH + AR + 0.9), (0.35, 1.0), 2.2, 5), 0.06)]
+        W_.face(-TX0 - 0.2, TX0 + 0.2, W_.courses(-0.2, ZG), 0.0, holes=[ccw(arch_outline(AW, AH, AR, grow=AT + gap, z_bottom=-0.5))], plinth=0.08)
+        # 홍예석: 앞면 것은 따로 모아 룬을 새긴다
+        for tag, bm, c in arch_stones(rng, AW, AH, AR, AT, 8, -0.06, 0.62, gap, chips=(1, 2), k=k):
+            if sy < 0:
+                arch.add(bm, M)
+            else:
+                W_.add_bm(bm, Matrix.Identity(4))
+        jamb_stones(W_.acc, rng, AW, 0.0, AH, AT, -0.06, 0.62, gap, hr=hr, M=W_.M, k=k)
+        if sy < 0:
+            # 내민 흉벽을 받치는 까치발 줄 (석루조)
+            for i in range(9):
+                x = -3.2 + 6.4 * i / 8
+                for lvl in range(3):
+                    bm = bm_box(0.42 - 0.04 * lvl, 0.25 + 0.17 * lvl, 0.3)
+                    bm_chip(bm, rng, 1, (0.02, 0.05))
+                    W_.add_bm(bm, TR((x, -(0.12 + 0.085 * lvl) + 0.12, ZG - 1.0 + 0.3 * lvl)))
+            x = -TX0 - 0.1
+            while x < TX0 + 0.1:
+                ln = min(rng.uniform(0.9, 1.4), TX0 + 0.1 - x)
+                bm = bm_box(ln - gap, 0.6, 1.25); stone_blk(bm, rng, (1, 3), (0.03, 0.07), 0.016)
+                W_.add_bm(bm, TR((x + ln / 2, -0.38, ZG + 0.38)))
+                x += ln
+        else:
+            x = -TX0 + 0.2
+            while x < TX0 - 0.3:
+                bm = bm_box(0.85 - gap, 0.6, 0.95); stone_blk(bm, rng, (2, 3), (0.03, 0.07), 0.016)
+                W_.add_bm(bm, TR((x + 0.42, 0.3, ZG + 0.45)))
+                x += 1.45
+        parts.append(W_.acc.obj("gate_wall"))
+    ao = arch.obj("gate_arch_front")
+    remesh(ao, 0.016)
+    # 앞 홍예석마다 룬 하나 (아치를 따라 위를 향해)
+    cx_, r_, a_end = arch_geo(AW, AH, AR)
+    cs, ups = [], []
+    for i in range(8):
+        for sxx in (-1, 1):
+            a = (i + 0.5) * a_end / 8.5
+            rr = r_ + AT / 2
+            p = Vector((sxx * (cx_ + rr * math.cos(a)), -GY - 0.065, AH + rr * math.sin(a)))
+            cs.append(p)
+            ups.append(Vector((sxx * math.cos(a), 0, math.sin(a))))
+    g = rune_band(ao, rng, cs, 0.56, (0, -1, 0), ups, width=0.075, lift=0.02)
+    if g:
+        glows.append(g)
+    runes.append(ao)
+    # 탑 앞 룬 판석 (세로로 넷)
+    for sx in (-1, 1):
+        a = Acc()
+        bm = bm_box(1.05, 0.34, 4.8); bm_chip(bm, rng, 3, (0.03, 0.08)); bm_bevel(bm, 0.03)
+        a.add(bm, TR((sx * 5.75, -TY - 0.1, 4.8)))
+        pl = a.obj("rune_plaque")
+        remesh(pl, 0.014)
+        g = rune_band(pl, rng, [Vector((sx * 5.75, -TY - 0.27, z)) for z in (3.15, 4.25, 5.35, 6.45)], 0.7, (0, -1, 0), [Vector((0, 0, 1))] * 4, width=0.08, lift=0.02, glyph0=3 if sx > 0 else 0)
+        if g:
+            glows.append(g)
+        runes.append(pl)
+    # 속: 문 벽 (아치 통로)
+    core = Acc()
+    core.add(bm_box(2 * TX0 + 0.4, 2 * GY - 0.5, ZG + 0.5), TR((0, 0, (ZG + 0.5) / 2 - 0.2)))
+    co = core.obj("gate_core")
+    kit.cut(co, [zone_prism(arch_outline(AW, AH, AR, z_bottom=-0.5), -GY - 1, GY + 1)])
+    parts.append(co)
+    # 떨어진 흉벽 돌, 잔돌
+    fl = Acc()
+    ext = []
+    for (x, y, sz) in ((7.3, -4.0, (0.95, 0.6, 0.55)), (5.6, -4.6, (0.9, 0.6, 0.5)), (8.9, -2.2, (0.8, 0.6, 0.5)), (-8.7, -3.6, (0.9, 0.6, 0.5))):
+        fallen_block(fl, rng, (x, y, 0), sz, k=k)
+    rubble_pile(fl, rng, (7.0, -4.2, 0), 1.3, 9, (0.3, 0.6), 0.6, extra=ext, k=k)
+    parts.append(fl.obj("gate_fallen"))
+    body = join(parts + ext)
+    pre = copy(body)
+    sculpt(body, 0.036 * VOX, STONE_LAYERS(1.9, wear=1.3, cracks=0.6), seed=88)
+    rh = join(runes)
+    surface(rh, [{'t': 'lumps', 'scale': 2.5, 'amp': 0.006}, {'t': 'terrace', 'scale': 4, 'steps': 3, 'amp': 0.005, 'cover': 0.5},
+                 {'t': 'pits', 'scale': 30, 'depth': 0.003, 'cover': 0.5}, {'t': 'grain', 'scale': 80, 'amp': 0.0008}], seed=87)
+    m = big_stone_mat("gate_src", 'stone', moss=0.7, k=1.7, ao=0.8, streak=0.55, dirt_h=1.4, moss_h=1.8, dirt=0.7, streaks=0.6)
+    tint_near(m, (0, -GY - 0.3, AH + AR * 0.5), 4.5, (0.22, 0.45, 0.55), 0.22)        # 룬 빛에 물든 돌
+    set_mat(body, m)
+    set_mat(rh, m)
+    rl = low_of(rh, 2600)
+    # ── 내리닫이 쇠창살 (닫힘) + 봉인 고리 ──
+    ir = Acc()
+    def arch_z(x):
+        ax = abs(x)
+        if ax >= AW / 2:
+            return AH
+        return AH + math.sqrt(max(0.0, r_ * r_ - (ax - cx_) ** 2))
+    nb = 12
+    for i in range(nb):
+        x = -AW / 2 + 0.28 + (AW - 0.56) * i / (nb - 1)
+        zt = arch_z(x) + 0.35
+        v, f = bar_path([(x, 0, 0.12), (x, 0, zt)], 0.11, 0.09); ir.add_raw(v, f)
+        v, f = spear((x, 0, 0.14), (0, 0, -1), 0.26, 0.09, 0.03, 0.035); ir.add_raw(v, f)
+    z = 0.75
+    while z < AH + AR - 0.4:
+        xs = [x for x in lin(-AW / 2, AW / 2, 200) if arch_z(x) > z + 0.1]
+        if xs:
+            v, f = bar_path([(xs[0] - 0.05, -0.08, z), (xs[-1] + 0.05, -0.08, z)], 0.1, 0.06); ir.add_raw(v, f)
+            for i in range(nb):
+                x = -AW / 2 + 0.28 + (AW - 0.56) * i / (nb - 1)
+                if xs[0] < x < xs[-1]:
+                    ir.add(bm_pyramid(0.07, 0.05), TR((x, -0.11, z), (R(90), 0, 0)))
+        z += 0.88
+    # 봉인: 쇠 고리 둘 + 가운데 원판
+    SZ = 3.9
+    v, f = torus_raw(1.05, 0.07, TR((0, -0.16, SZ), (R(90), 0, 0)), 48, 6); ir.add_raw(v, f)
+    v, f = torus_raw(0.55, 0.05, TR((0, -0.16, SZ), (R(90), 0, 0)), 36, 6); ir.add_raw(v, f)
+    ir.add(bm_cyl(0.32, 0.08, 24), TR((0, -0.12, SZ), (R(90), 0, 0)))
+    for i in range(8):
+        a = 2 * math.pi * i / 8
+        v, f = bar_path([(math.cos(a) * 0.55, -0.16, SZ + math.sin(a) * 0.55), (math.cos(a) * 1.05, -0.16, SZ + math.sin(a) * 1.05)], 0.06, 0.05)
+        ir.add_raw(v, f)
+    io = ir.obj("portcullis")
+    io.data.transform(TR((0, 0.0, 0)))
+    ih = iron_high(io, 0.014, 89)
+    ih.data.materials[0] = iron_mat("gate_iron_src", 89)
+    # 봉인 룬 발광: 바깥 고리 사이 여덟 글자 + 가운데 글자 (창백한 청록)
+    strokes = []
+    for i in range(8):
+        a = 2 * math.pi * (i + 0.5) / 8
+        c = Vector((math.cos(a) * 0.8, -0.24, SZ + math.sin(a) * 0.8))
+        up = Vector((math.cos(a), 0, math.sin(a)))
+        t = up.cross(Vector((0, -1, 0))).normalized()
+        strokes += glyph_strokes(i, c, t, up, Vector((0, -1, 0)), 0.1, 0.13)
+    strokes += glyph_strokes(6, Vector((0, -0.21, SZ)), Vector((1, 0, 0)), Vector((0, 0, 1)), Vector((0, -1, 0)), 0.17, 0.22)
+    g = stroke_glow(strokes, (0, -1, 0), 0.035, lift=0.0)
+    glows.append(glow(g, 'Glow_Spirit'))
+    ring = flat_ring(1.12, 1.17, 0.0, 96)
+    ring.data.transform(TR((0, -0.24, SZ), (R(90), 0, 0)))
+    glows.append(glow(ring, 'Glow_Spirit'))
+    low = low_coarse(pre, 0.1, 18500)
+    delete(pre)
+    vines = ivy_on(low, [((-TX1 - 0.4, -1.5, 0.05), 3, 9.0, 8), ((-TX1 - 0.4, 1.0, 0.05), 5, 5.0, 5), ((TX0 + 0.3, -TY - 0.4, 0.05), 7, 3.0, 4)], 81,
+                   leaf=(0.08, 0.13), leaf_p=0.3, hangs=[((-2.4, -GY - 0.7, ZG + 1.1), 2.6, (0, -1, 0)), ((1.9, -GY - 0.7, ZG + 1.1), 1.8, (0, -1, 0)),
+                                                           ((-6.6, -TY - 0.45, ZT + 0.1), 2.2, (0, -1, 0))], step=0.05)
+    return finish_lm("gate_great", [body, ih, rh], [low, io, rl], extras=glows + vines, far_extras=glows, size=2048, extr=0.16, lod1=0.35, lod2=0.12)
+
+
+# ═════════════════════════ 목록 ═════════════════════════
+
+
+
+# 소품별 refine_v2 레시피 (kit.RA 를 덮어쓴다). 큰 석조물은 big_stone_mat 에 아래 이끼 띠(moss_low)가 이미 있어 band 0,
+# 물때(stain) 높이는 크기 배율 k 만큼 높인다. smooth_uv: k7b 처럼 거친 저폴리를 smooth_uv_parts 로 펴고 uv='keep'
+RD = {
+    'well': dict(finish=dict(size='auto', cage=0.006, cage_reach=0.04, uv_margin=0.002), band_z=(0.0, 0.5), stain_zmax=1.0),
+    'bridge_ruin': dict(finish=dict(cage=0.012, cage_reach=0.1, uv_margin=0.001), smooth_uv=smooth_uv_parts, band=0.0, stain=0.2,
+                        stain_zmax=None),
+    'crypt': dict(finish=dict(cage=0.012, cage_reach=0.12, uv_margin=0.001), smooth_uv=smooth_uv_parts, band=0.0, stain_zmax=2.7),
+    'watchtower_ruin': dict(finish=dict(cage=0.012, cage_reach=0.15, uv_margin=0.001), band=0.0, stain_zmax=2.7),
+    'cathedral_ruin': dict(finish=dict(cage=0.02, cage_reach=0.35, uv_margin=0.001), smooth_uv=smooth_uv_parts, band=0.0, stain_zmax=5.0,
+                           slope=0.008),
+    'gate_great': dict(finish=dict(cage=0.015, cage_reach=0.22, uv_margin=0.001), smooth_uv=smooth_uv_parts, band=0.0, stain_zmax=3.6),
+}
+
+def well_d():
+    """우물 — k11 방식 A"""
+    return refine_v2(globals(), well_v2, dict(RA, **RD['well']))
+
+def bridge_ruin_d():
+    """무너진 돌다리 — k11 방식 A (걷는 면은 옛 판과 같게)"""
+    return refine_v2(globals(), bridge_ruin_v2, dict(RA, **RD['bridge_ruin']))
+
+def crypt_d():
+    """납골당 — k11 방식 A"""
+    return refine_v2(globals(), crypt_v2, dict(RA, **RD['crypt']))
+
+def watchtower_ruin_d():
+    """무너진 망루 — k11 방식 A"""
+    return refine_v2(globals(), watchtower_ruin_v2, dict(RA, **RD['watchtower_ruin']))
+
+def cathedral_ruin_d():
+    """무너진 대성당 — k11 방식 A (+ 위를 보는 무너진 면 중간 깨짐)"""
+    return refine_v2(globals(), cathedral_ruin_v2, dict(RA, **RD['cathedral_ruin']))
+
+def gate_great_d():
+    """큰 성문 — k11 방식 A"""
+    return refine_v2(globals(), gate_great_v2, dict(RA, **RD['gate_great']))
+
+
 BUILDERS = [
     ("crypt", crypt),
     ("cathedral_ruin", cathedral_ruin),

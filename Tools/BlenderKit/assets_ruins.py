@@ -1319,6 +1319,158 @@ def wall_ruin_a():
     return finish3("wall_ruin_a", [body], [low], extras=v.objects(), size=2048, cage=0.01, cage_reach=0.1, lod1=0.35, lod2=0.12,
                    uv_margin=0.001)
 
+def wall_ruin_a_v2():
+    """(k10a) kit_out 을 만든 옛 함수 그대로 (저장소 18da915). 재현 확인용"""
+    rng = random.Random(101)
+    y0, y1 = -0.4, 0.4
+    top = profile([(-2.25, 1.95), (-1.95, 2.5), (-1.5, 2.9), (-1.0, 3.18), (-0.4, 3.22), (0.05, 2.98), (0.35, 2.5),
+                   (0.7, 2.25), (1.0, 1.6), (1.4, 1.35), (1.8, 0.95), (2.25, 0.72)])
+    zs = [-0.14, 0.3] + courses(rng, 0.3, 3.4)[1:]
+    # 고딕 뾰족 창
+    wx, W, sill, h_s, rise, T, gap = -0.8, 0.8, 1.0, 1.72, 0.92, 0.3, 0.026      # 폭보다 높이 솟은 뾰족(랜싯) 창
+    Mw = TR((wx, 0, 0))
+    blocks = Acc()
+    ashlar(blocks, rng, -2.25, 2.25, zs, top, y0, y1, gap=gap, ragged=(0.28, 0.22), plinth=0.045, missing=0.03)
+    bo = blocks.obj("wall_blocks")
+    cut(bo, zone_prism(arch_outline(W, h_s, rise, grow=T + gap, z_bottom=sill - 0.16 - gap), y0, y1, Mw), voxel=0.011)
+    frame = Acc()
+    jamb_stones(frame, rng, W, sill, h_s, T, y0 - 0.01, y1 + 0.01, gap, M=Mw)
+    for tag, bm, c in arch_stones(rng, W, h_s, rise, T, 4, y0 - 0.01, y1 + 0.01, gap, chips=(1, 2)):
+        Mv = Mw
+        if tag == 101:                                   # 왼쪽 홍예석 하나가 조금 내려앉았다
+            Mv = Mw @ TR(c + Vector((0, 0, -0.035))) @ Matrix.Rotation(R(-3), 4, 'Y') @ TR(-c)
+        frame.add(bm, Mv)
+    bm = bm_box(W + 2 * T + 0.06, (y1 - y0) + 0.08, 0.16)
+    stone_blk(bm, rng, (2, 3), (0.03, 0.07), 0.014)
+    frame.add(bm, TR((wx, -0.03, sill - 0.08 - 0.004)))
+    fo = frame.obj("wall_frame")
+    core = Acc()
+    core.add(core_prism(-2.25, 2.25, top, y0, y1, -0.14))
+    co = core.obj("wall_core")
+    cut(co, zone_prism(arch_outline(W, h_s, rise, grow=0.012, z_bottom=sill - 0.004), y0, y1, Mw), voxel=0.011)
+    # 무너져 내린 블록들 (오른쪽 앞뒤) + 윗면 잔돌
+    fallen = Acc()
+    for (x, y, sz) in ((1.2, -0.85, (0.62, 0.36, 0.3)), (1.85, -0.75, (0.5, 0.34, 0.3)), (0.6, -0.7, (0.4, 0.32, 0.28)),
+                       (1.5, 0.85, (0.58, 0.35, 0.3)), (2.05, 0.7, (0.45, 0.3, 0.28)), (0.95, -1.25, (0.32, 0.26, 0.22))):
+        fallen_block(fallen, rng, (x, y, 0), sz)
+    ext = []
+    rubble_pile(fallen, rng, (1.5, -0.68, 0), 0.6, 12, (0.14, 0.32), 0.42, extra=ext)
+    fa = fallen.obj("wall_fallen")
+    rub = top_rubble(rng, top, -2.05, 2.1, y0, y1, 34)
+    body = join([bo, fo, co, fa] + rub + ext)
+    sculpt(body, 0.011, STONE_LAYERS(1.25, wear=1.3, cracks=0.6), seed=21)
+    set_mat(body, paint("wall_ruin_a_src", 'stone', moss=0.8, dirt=0.7, streaks=0.75, ao=0.45))
+    low = low_of(body, 11500)
+    tgt = copy(low)
+    v = Vine(random.Random(8), leaf=(0.05, 0.08), leaf_p=0.42)
+    ivy_grow(v, tgt, (-1.95, y0 - 0.03, 0.05), seed=8, length=3.0, max_roots=9)
+    ivy_grow(v, tgt, (0.55, y0 - 0.03, 0.05), seed=12, length=1.5, max_roots=5)
+    ivy_grow(v, tgt, (-1.2, y1 + 0.03, 0.05), seed=14, length=2.0, max_roots=5)
+    delete(tgt)
+    for x, ln in ((-1.62, 1.1), (-0.15, 0.9), (0.2, 0.55)):
+        hang_strand(v, (x, y0 - 0.02, top(x) - 0.06), ln, rng)
+    print("IVY tris", v.tris())
+    return finish("wall_ruin_a", [body], [low], extras=v.objects(), size=2048, extr=0.05, lod1=0.35, lod2=0.12)
+
+
+def cut_parts(a, cutter, voxel=0.004):
+    """(k10a) 떨어진 조각(블록)마다 따로 판다. 한꺼번에 파다 열린 모서리가 생기면 cut_safe 가 블록 전체를 리메시(11 mm)해
+    모든 블록 모서리가 둥글어진다 → 커터와 겹치는 블록만, 되풀이할 때도 그 블록만 잘게(voxel) 리메시한다"""
+    act(a)
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
+    parts = list(bpy.context.selected_objects)
+
+    def bb(o):
+        ps = [o.matrix_world @ Vector(c) for c in o.bound_box]
+        return Vector([min(p[i] for p in ps) for i in range(3)]), Vector([max(p[i] for p in ps) for i in range(3)])
+    cmin, cmax = bb(cutter)
+    n = 0
+    for p in parts:
+        pmin, pmax = bb(p)
+        if all(pmin[i] <= cmax[i] and pmax[i] >= cmin[i] for i in range(3)):
+            cut_safe(p, copy(cutter), voxel=voxel)
+            n += 1
+    delete(cutter)
+    print("CUTPARTS", len(parts), "parts", n, "cut")
+    return join(parts)
+
+# ───────────────────────── k10a: 옛 판(v2) 다듬기 ─────────────────────────
+# 옛 함수와 같은 난수 순서(블록 배치·깨짐·무너진 블록·잔돌 자리 같음)와 같은 조각 씨앗 21 (겹겹이 떨어진 턱·금 자리 같음).
+# 바꾼 것: 리메시 11 mm → WA['voxel'] + 되붙임(블록 면 평면·모따기 모서리 살림), STONE_LAYERS_A, 저폴리는 되붙이지 않은 리메시 바탕,
+# 굽기는 우리(cage)·빽빽한 UV (옛 판 UV 채움 0.13 → 텍셀이 낮아 흐렸다). 칠은 v2 paint 그대로 (albedo 는 AgX 를 입혀 저장).
+WA = dict(edge_fade=(0.008, 0.6), cut_parts=True, stain=0.3, grit=0.45, grit_scale=150.0, grit_detail=2.0, grit_c=0.1, moss_ao=(0.5, 0.85),
+          voxel=0.0065, lumps=0.2, soft=0.12, fis_w=0.9, fis_d=0.6, pits=0.7, wear=1.3, cracks=0.45, edge=0.75, paint_kw={}, moss=0.6,
+          moss_color=MOSS_B, lowtris=11500, streaks=0.45, streak_xy=6.0, band=0.6, band_h=0.9, pal_k=1.09)
+
+def wall_ruin_a_k10a():
+    """무너진 벽 (뾰족 창) — k10a 옛 판 다듬기"""
+    rng = random.Random(101)
+    y0, y1 = -0.4, 0.4
+    top = profile([(-2.25, 1.95), (-1.95, 2.5), (-1.5, 2.9), (-1.0, 3.18), (-0.4, 3.22), (0.05, 2.98), (0.35, 2.5),
+                   (0.7, 2.25), (1.0, 1.6), (1.4, 1.35), (1.8, 0.95), (2.25, 0.72)])
+    zs = [-0.14, 0.3] + courses(rng, 0.3, 3.4)[1:]
+    # 고딕 뾰족 창
+    wx, W, sill, h_s, rise, T, gap = -0.8, 0.8, 1.0, 1.72, 0.92, 0.3, 0.026      # 폭보다 높이 솟은 뾰족(랜싯) 창
+    Mw = TR((wx, 0, 0))
+    blocks = Acc()
+    ashlar(blocks, rng, -2.25, 2.25, zs, top, y0, y1, gap=gap, ragged=(0.28, 0.22), plinth=0.045, missing=0.03)
+    bo = blocks.obj("wall_blocks")
+    if WA['cut_parts']:
+        bo = cut_parts(bo, zone_prism(arch_outline(W, h_s, rise, grow=T + gap, z_bottom=sill - 0.16 - gap), y0, y1, Mw))
+    else:
+        cut(bo, zone_prism(arch_outline(W, h_s, rise, grow=T + gap, z_bottom=sill - 0.16 - gap), y0, y1, Mw), voxel=0.011)
+    frame = Acc()
+    jamb_stones(frame, rng, W, sill, h_s, T, y0 - 0.01, y1 + 0.01, gap, M=Mw)
+    for tag, bm, c in arch_stones(rng, W, h_s, rise, T, 4, y0 - 0.01, y1 + 0.01, gap, chips=(1, 2)):
+        Mv = Mw
+        if tag == 101:                                   # 왼쪽 홍예석 하나가 조금 내려앉았다
+            Mv = Mw @ TR(c + Vector((0, 0, -0.035))) @ Matrix.Rotation(R(-3), 4, 'Y') @ TR(-c)
+        frame.add(bm, Mv)
+    bm = bm_box(W + 2 * T + 0.06, (y1 - y0) + 0.08, 0.16)
+    stone_blk(bm, rng, (2, 3), (0.03, 0.07), 0.014)
+    frame.add(bm, TR((wx, -0.03, sill - 0.08 - 0.004)))
+    fo = frame.obj("wall_frame")
+    core = Acc()
+    core.add(core_prism(-2.25, 2.25, top, y0, y1, -0.14))
+    co = core.obj("wall_core")
+    cut(co, zone_prism(arch_outline(W, h_s, rise, grow=0.012, z_bottom=sill - 0.004), y0, y1, Mw), voxel=0.011)
+    # 무너져 내린 블록들 (오른쪽 앞뒤) + 윗면 잔돌
+    fallen = Acc()
+    for (x, y, sz) in ((1.2, -0.85, (0.62, 0.36, 0.3)), (1.85, -0.75, (0.5, 0.34, 0.3)), (0.6, -0.7, (0.4, 0.32, 0.28)),
+                       (1.5, 0.85, (0.58, 0.35, 0.3)), (2.05, 0.7, (0.45, 0.3, 0.28)), (0.95, -1.25, (0.32, 0.26, 0.22))):
+        fallen_block(fallen, rng, (x, y, 0), sz)
+    ext = []
+    rubble_pile(fallen, rng, (1.5, -0.68, 0), 0.6, 12, (0.14, 0.32), 0.42, extra=ext)
+    fa = fallen.obj("wall_fallen")
+    rub = top_rubble(rng, top, -2.05, 2.1, y0, y1, 34)
+    body = join([bo, fo, co, fa] + rub + ext)
+    base = sculpt_a(body, WA['voxel'], STONE_LAYERS_A(1.25, wear=WA['wear'], cracks=WA['cracks'], lumps=WA['lumps'], soft=WA['soft'],
+                                                      fis_w=WA['fis_w'], fis_d=WA['fis_d'], pits=WA['pits']), seed=21, base=[],
+                    edge_fade=WA['edge_fade'])
+    pal = tuple(tuple(c * WA['pal_k'] for c in col) for col in PAL['stone'][:2]) + (PAL['stone'][2],)
+    m = paint("wall_ruin_a_src", pal, moss=WA['moss'], moss_color=WA['moss_color'], dirt=0.7, streaks=WA['streaks'], ao=0.45,
+              edge=WA['edge'], grit=WA['grit'], grit_scale=WA['grit_scale'], grit_detail=WA['grit_detail'], grit_c=WA['grit_c'], moss_ao=WA['moss_ao'],
+              streak_xy=WA['streak_xy'], **WA['paint_kw'])
+    if WA['stain'] > 0:
+        stain(m, amount=WA['stain'], scale=2.2, lo=0.48, hi=0.6, zmax=2.4)
+    if WA['band'] > 0:
+        moss_band(m, 0.0, WA['band_h'], WA['band'], WA['moss_color'], scale=2.0, patch=(0.42, 0.56))
+    set_mat(body, m)
+    low = low_of(base, WA['lowtris'])
+    delete(base)
+    tgt = copy(low)
+    v = Vine(random.Random(8), leaf=(0.05, 0.08), leaf_p=0.42)
+    ivy_grow(v, tgt, (-1.95, y0 - 0.03, 0.05), seed=8, length=3.0, max_roots=9)
+    ivy_grow(v, tgt, (0.55, y0 - 0.03, 0.05), seed=12, length=1.5, max_roots=5)
+    ivy_grow(v, tgt, (-1.2, y1 + 0.03, 0.05), seed=14, length=2.0, max_roots=5)
+    delete(tgt)
+    for x, ln in ((-1.62, 1.1), (-0.15, 0.9), (0.2, 0.55)):
+        hang_strand(v, (x, y0 - 0.02, top(x) - 0.06), ln, rng)
+    print("IVY tris", v.tris())
+    return finish3("wall_ruin_a", [body], [low], extras=v.objects(), size=2048, cage=0.01, cage_reach=0.1, lod1=0.35, lod2=0.12,
+                   uv_margin=0.001, save_view='agx')
+
 def wall_ruin_b():
     """ㄱ자 벽 모서리. v3 (k7b): wall_ruin_a 레시피 — 깨진 블록(damage), carve+STONE3, 저폴리는 바탕에서, paint_block3, cage 굽기 2048"""
     rng = random.Random(202)
@@ -1978,6 +2130,360 @@ def rubble():
     set_mat(body, paint("rubble_src", 'stone', moss=0.9, dirt=0.8, streaks=0.5, ao=0.4))
     low = low_of(body, 3600)
     return finish("rubble", [body], [low], size=1024, extr=0.03)
+
+
+
+# ───────────────────────── k11: 블록 석조 묶음 방식 A (옛 판 다듬기) ─────────────────────────
+# <이름>_v2 = kit_out 을 만든 옛 함수 그대로 (저장소 18da915, 이름만 바꿈). <이름>_d = kit.refine_v2 로 그 옛 함수를 방식 A 로 다시 돌린 것
+# (wall_ruin_a_k10a 레시피: 같은 난수·같은 씨앗, 되붙인 고운 리메시, STONE_LAYERS_A, 바탕에서 저폴리, 블록마다 파기, 올리브 이끼·grit·AgX 저장).
+
+
+def pillar_a_v2():
+    rng = random.Random(31)
+    blocks = Acc()
+    rings = column_base(rng, blocks)
+    zs = [0.5, 1.22, 1.95, 2.66, 3.36]
+    drums = []
+    for i in range(4):
+        v, f = fluted_drum(zs[i] + 0.002, zs[i + 1] - 0.002, rot=R(rng.uniform(-2.5, 2.5)))
+        a = Acc()
+        a.add_raw(v, f, TR((rng.uniform(-0.006, 0.006), rng.uniform(-0.006, 0.006), 0), (R(rng.uniform(-0.4, 0.4)), R(rng.uniform(-0.4, 0.4)), 0)))
+        d = a.obj("drum")
+        chip(d, rng, 4, (0.025, 0.05), sharp_deg=32, bite=0.3)
+        drums.append(d)
+    rings += column_capital(rng, blocks, 3.36, breaks=((0.41, -0.41), (-0.41, 0.41)))
+    shaft = join(drums)
+    # 몸통: 크게 떨어져 나간 자리 하나 + 얇게 벗겨진 자국 여럿
+    th = R(-35)
+    big = spall_cutter(Vector((math.cos(th), math.sin(th), 0)) * _rf(2.25) + Vector((0, 0, 2.25)), (math.cos(th), math.sin(th), 0), (0.2, 0.34), 0.065, rng)
+    cut(shaft, [big] + shaft_spalls(rng, 9, 0.6, 3.3))
+    blk = blocks.obj("pillar_blocks")
+    cut(blk, box_spalls(rng, 6, 0.43, (-0.02, 0.2)) + box_spalls(rng, 4, 0.41, (3.79, 3.92), size=(0.06, 0.12)))
+    for r_ in rings:
+        chip(r_, rng, 4, (0.04, 0.08), sharp_deg=25, bite=0.35)
+    body = join([shaft, blk] + rings)
+    sculpt(body, 0.007, STONE_LAYERS(1.2, wear=1.4, cracks=0.7), seed=3)
+    set_mat(body, paint("pillar_a_src", 'stone', moss=0.7, streaks=0.7, dirt=0.75, edge=0.6))
+    low = low_of(body, 6000)
+    tgt = copy(low)
+    v = Vine(random.Random(5), leaf=(0.05, 0.08), leaf_p=0.34)
+    ivy_grow(v, tgt, (-0.3, -0.1, 0.56), seed=5, length=2.8, max_roots=6, gravity=0.15, adhesion=0.9)   # 몸통 한쪽을 타고 오른다
+    ivy_grow(v, tgt, (-0.45, 0.2, 0.04), seed=9, length=1.3, max_roots=4)
+    delete(tgt)
+    print("IVY tris", v.tris())
+    return finish("pillar_a", [body], [low], extras=v.objects(), size=1024, extr=0.035)
+
+
+# ───────────────────────── 봉인의 제단 ─────────────────────────
+
+
+def pillar_b_v2():
+    rng = random.Random(55)
+    sx, sy = -0.55, 0.35
+    blocks = Acc()
+    rings = column_base(rng, blocks)
+    drums = []
+    for z0, z1 in ((0.5, 1.22), (1.22, 1.95)):
+        v, f = fluted_drum(z0 + 0.002, z1 - 0.002, rot=R(rng.uniform(-3, 3)))
+        a = Acc(); a.add_raw(v, f)
+        drums.append(a.obj("drum"))
+    shaft = join(drums)
+    # 부러진 윗단: 울퉁불퉁한 비스듬한 단면
+    cut(shaft, rough_cutter((0, 0, 1.7), (0.45, -0.25, 1), w=1.2, h=1.2, amp=0.07, freq=5.5, seed=4))
+    cut(shaft, [chunk((0.2, -0.2, 1.6), (0.14, 0.1, 0.12), rng), chunk((-0.24, 0.1, 1.78), (0.1, 0.08, 0.1), rng)] + shaft_spalls(rng, 6, 0.6, 1.5))
+    st = join([shaft, blocks.obj("pb_blocks")] + rings)
+    st.data.transform(Matrix.Translation((sx, sy, 0)))
+    # 굴러떨어진 기둥 토막
+    lying = []
+    specs = [((0.7, -0.55), R(18), (2.0, 2.72), None), ((-0.2, -1.05), R(-62), (2.72, 3.36), 'end'), ((1.15, 0.55), R(100), (1.95, 2.4), 'both')]
+    for (px, py), rz, (z0, z1), brk in specs:
+        v, f = fluted_drum(z0, z1, rot=rng.uniform(0, 1))
+        a = Acc(); a.add_raw(v, f)
+        d = a.obj("lying")
+        chip(d, rng, 4, (0.03, 0.06), sharp_deg=32, bite=0.3)
+        if brk:
+            cut(d, rough_cutter((0, 0, z1 - 0.12), (0.3, 0.2, 1), w=1, h=1, amp=0.05, freq=6, seed=rng.randrange(99)))
+        if brk == 'both':
+            cut(d, rough_cutter((0, 0, z0 + 0.1), (-0.25, 0.1, -1), w=1, h=1, amp=0.05, freq=6, seed=rng.randrange(99)))
+        cut(d, shaft_spalls(rng, 3, z0 + 0.1, z1 - 0.1))
+        r_ = _rf((z0 + z1) / 2)
+        if brk == 'both':        # 짧은 토막은 굴러가다 선 채로 기울어 반쯤 묻혔다 (눕히면 바퀴처럼 보인다)
+            M = TR((px, py, (z1 - z0) / 2 - 0.08)) @ Matrix.Rotation(R(14), 4, 'X') @ Matrix.Rotation(rz, 4, 'Z') @ TR((0, 0, -(z0 + z1) / 2))
+        else:
+            M = TR((px, py, r_ - 0.035)) @ Matrix.Rotation(rz, 4, 'Z') @ Matrix.Rotation(R(90), 4, 'Y') @ Matrix.Rotation(rng.uniform(0, 6.28), 4, 'Z') @ TR((0, 0, -(z0 + z1) / 2))
+        d.data.transform(M)
+        lying.append(d)
+    peb = [chunk((rng.uniform(-0.3, 1.4), rng.uniform(-1.3, 0.8), 0.03), (s_, s_ * 0.8, s_ * 0.6), rng, 8) for s_ in [rng.uniform(0.06, 0.14) for _ in range(7)]]
+    body = join([st] + lying + peb)
+    sculpt(body, 0.007, STONE_LAYERS(1.2, wear=1.4, cracks=0.7), seed=5)
+    set_mat(body, paint("pillar_b_src", 'stone', moss=0.85, streaks=0.65, dirt=0.8, edge=0.6))
+    low = low_of(body, 7000)
+    tgt = copy(low)
+    v = Vine(random.Random(6), leaf=(0.045, 0.07), leaf_p=0.4)
+    ivy_grow(v, tgt, (sx - 0.44, sy + 0.1, 0.04), seed=6, length=1.8, max_roots=8)
+    ivy_grow(v, tgt, (0.7, -0.25, 0.03), seed=3, length=1.0, max_roots=5)
+    delete(tgt)
+    print("IVY tris", v.tris())
+    return finish("pillar_b", [body], [low], extras=v.objects(), size=1024, extr=0.035)
+
+
+def wall_ruin_b_v2():
+    rng = random.Random(202)
+    gap = 0.028
+    # 벽 A: 뒤쪽 (x 방향), 벽 B: 왼쪽 (y 방향, 안쪽 면이 +x)
+    MA = TR((0, 1.15, 0))
+    MB = TR((-1.15, -0.35, 0)) @ Matrix.Rotation(R(90), 4, 'Z')
+    topA = profile([(-1.5, 1.85), (-1.15, 2.05), (-0.75, 1.75), (-0.35, 1.45), (0.1, 1.05), (0.6, 0.85), (1.0, 0.6), (1.5, 0.42)])
+    topB = profile([(-1.15, 0.38), (-0.7, 0.62), (-0.25, 0.95), (0.25, 1.15), (0.7, 1.55), (1.13, 1.8)])
+    blocks = Acc()
+    zsA = [-0.14, 0.26] + courses(rng, 0.26, 2.2)[1:]
+    zsB = [-0.14, 0.26] + courses(rng, 0.26, 2.0)[1:]
+    ashlar(blocks, rng, -1.5, 1.5, zsA, topA, -0.35, 0.35, gap=gap, ragged=(0.0, 0.25), plinth=0.04, M=MA)
+    ashlar(blocks, rng, -1.15, 1.13, zsB, topB, -0.35, 0.35, gap=gap, ragged=(0.25, 0.0), plinth=0.04, M=MB)
+    bo = blocks.obj("wallb_blocks")
+    core = Acc()
+    core.add(core_prism(-1.5, 1.5, topA, -0.35, 0.35, -0.14), MA)
+    core.add(core_prism(-1.15, 1.2, topB, -0.35, 0.35, -0.14), MB)
+    co = core.obj("wallb_core")
+    pile = Acc()
+    ext = []
+    rubble_pile(pile, rng, (-0.45, 0.3, 0), 0.8, 22, (0.14, 0.36), 0.75, extra=ext)
+    for (x, y, sz) in ((0.35, -0.2, (0.5, 0.34, 0.28)), (-0.2, -0.7, (0.42, 0.32, 0.26)), (0.9, 0.3, (0.46, 0.33, 0.27))):
+        fallen_block(pile, rng, (x, y, 0), sz)
+    po = pile.obj("wallb_pile")
+    rub = top_rubble(rng, topA, -1.35, 1.4, -0.35, 0.35, 20, MA) + top_rubble(rng, topB, -1.05, 1.05, -0.35, 0.35, 16, MB)
+    body = join([bo, co, po] + rub + ext)
+    sculpt(body, 0.01, STONE_LAYERS(1.2, wear=1.35, cracks=0.6), seed=23)
+    set_mat(body, paint("wall_ruin_b_src", 'stone', moss=0.85, dirt=0.75, streaks=0.7, ao=0.45))
+    low = low_of(body, 6600)
+    tgt = copy(low)
+    v = Vine(random.Random(4), leaf=(0.05, 0.08), leaf_p=0.4)
+    ivy_grow(v, tgt, (-0.85, 0.7, 0.05), seed=4, length=2.2, max_roots=7)
+    ivy_grow(v, tgt, (1.1, 0.75, 0.05), seed=6, length=1.2, max_roots=4)
+    delete(tgt)
+    print("IVY tris", v.tris())
+    return finish("wall_ruin_b", [body], [low], extras=v.objects(), size=2048, extr=0.05, lod1=0.35, lod2=0.12)
+
+
+# ───────────────────────── 부서진 뾰족 아치 문 ─────────────────────────
+
+
+def arch_ruin_v2():
+    rng = random.Random(303)
+    y0, y1 = -0.45, 0.45
+    W, h_s, rise, T, gap = 2.4, 2.6, 2.0, 0.38, 0.026          # 폭 2.4 에 2.0 솟은 뾰족 아치 (꼭대기 바깥 약 5m)
+    blocks = Acc()
+    zs = [-0.14, 0.3] + courses(rng, 0.3, 2.42, (0.3, 0.4))[1:]
+    zs[-1] = 2.42
+    pier(blocks, rng, -2.0, -1.2, y0, y1, zs)
+    pier(blocks, rng, 1.2, 2.0, y0, y1, zs)
+    # 아치가 시작되는 곳의 띠돌 (튀어나온 받침)
+    for sx in (-1, 1):
+        bm = bm_box(0.96, 1.02, 0.18)
+        stone_blk(bm, rng, (2, 4), (0.03, 0.07), 0.014)
+        blocks.add(bm, TR((sx * 1.6 + sx * 0.04, 0, 2.42 + 0.09)))
+    # 홍예석: 오른쪽 위에서 하나가 빠졌고, 그 위의 것은 조금 내려앉았다
+    for tag, bm, c in arch_stones(rng, W, h_s, rise, T, 7, y0 + 0.03, y1 - 0.03, gap, skip=(5,), chips=(1, 3)):
+        M = Matrix.Identity(4)
+        if tag == 6:
+            M = TR(c + Vector((0, 0, -0.06))) @ Matrix.Rotation(R(4), 4, 'Y') @ TR(-c)
+        blocks.add(bm, M)
+    # 아치 위 벽(스팬드럴): 왼쪽은 높게 남고 오른쪽은 무너졌다
+    top = profile([(-2.0, 5.12), (-1.4, 5.18), (-0.8, 5.08), (-0.3, 4.95), (0.15, 4.55), (0.6, 3.95), (1.2, 3.35), (2.0, 2.95)])
+    zs2 = [2.6] + courses(rng, 2.6, 5.3, (0.28, 0.36))[1:]
+    # 홍예석 사이 줄눈 뒤를 막는 얇은 심 (빠진 돌 자리는 비워 둔다)
+    for tag, bm, c in arch_stones(random.Random(1), W, h_s, rise, T - 0.06, 7, -0.16, 0.16, 0.0, skip=(5,), chips=(0, 0)):
+        blocks.add(bm, TR((0, 0, 0)) @ Matrix.Identity(4))
+    span = Acc()
+    ashlar(span, rng, -2.0, 2.0, zs2, top, y0 + 0.03, y1 - 0.03, gap=gap, ragged=(0.0, 0.0), missing=0.02, skin=(0.32, 0.4))
+    so = span.obj("arch_span")
+    cut(so, zone_prism(arch_outline(W, h_s, rise, grow=T + gap, z_bottom=-0.5), y0, y1), voxel=0.012)
+    core = Acc()
+    core.add(core_prism(-2.0, 2.0, top, y0 + 0.03, y1 - 0.03, 2.6))
+    core.add(bm_box(0.7, 0.8, 2.5), TR((-1.6, 0, 1.17)))
+    core.add(bm_box(0.7, 0.8, 2.5), TR((1.6, 0, 1.17)))
+    co = core.obj("arch_core")
+    cut(co, zone_prism(arch_outline(W, h_s, rise, grow=T + gap, z_bottom=-0.5), y0, y1), voxel=0.012)
+    # 떨어진 홍예석 (둘로 깨져 아치 아래 땅에), 잔돌
+    fallen = Acc()
+    fallen_block(fallen, rng, (0.45, -0.4, 0), (0.4, 0.62, 0.34), rot_z=R(70))
+    fallen_block(fallen, rng, (0.95, 0.2, 0), (0.32, 0.5, 0.3), rot_z=R(20))
+    fallen_block(fallen, rng, (-0.4, -0.95, 0), (0.36, 0.3, 0.26))
+    ext = []
+    rubble_pile(fallen, rng, (0.8, -0.1, 0), 0.65, 12, (0.12, 0.28), 0.35, extra=ext)
+    fa = fallen.obj("arch_fallen")
+    bo = blocks.obj("arch_blocks")
+    cx_, r_, _ = arch_geo(W, h_s, rise)
+    def outside_arch(x, z):
+        if z < h_s:
+            return abs(x) > W / 2 + T + 0.08
+        return (Vector((abs(x), z)) - Vector((cx_, h_s))).length > r_ + T + 0.08
+    rub = top_rubble(rng, top, -1.95, 1.95, y0, y1, 26, keep=outside_arch)
+    body = join([bo, so, co, fa] + rub + ext)
+    sculpt(body, 0.012, STONE_LAYERS(1.3, wear=1.3, cracks=0.6), seed=31)
+    set_mat(body, paint("arch_ruin_src", 'stone', moss=0.8, dirt=0.7, streaks=0.8, ao=0.5))
+    low = low_of(body, 15000)
+    tgt = copy(low)
+    v = Vine(random.Random(3), leaf=(0.05, 0.085), leaf_p=0.42)
+    ivy_grow(v, tgt, (-2.05, -0.2, 0.05), seed=3, length=3.6, max_roots=9)
+    ivy_grow(v, tgt, (-1.15, -0.47, 0.05), seed=7, length=1.8, max_roots=5)
+    delete(tgt)
+    # 아치 안쪽 아래면에서 늘어진 덩굴
+    cx, r, a_end = arch_geo(W, h_s, rise)
+    for deg, ln in ((-30, 1.2), (-48, 0.9), (-62, 1.1), (22, 0.7)):
+        a = R(abs(deg))
+        sx = -1 if deg < 0 else 1
+        x, z = sx * (cx + r * math.cos(a)), h_s + r * math.sin(a)
+        for yy in (y0 + 0.08,):
+            hang_strand(v, (x * 0.98, yy, z - 0.02), ln * rng.uniform(0.7, 1.1), rng, face=(-sx * 0.3, -1, 0))
+    print("IVY tris", v.tris())
+    return finish("arch_ruin", [body], [low], extras=v.objects(), size=2048, extr=0.06, lod1=0.35, lod2=0.12)
+
+
+# ───────────────────────── 무너진 돌계단 ─────────────────────────
+
+
+def stair_ruin_v2():
+    rng = random.Random(404)
+    n_st, rise_, tread = 8, 0.1875, 0.32
+    y_front = -1.32
+    xs_in = (-1.2, 1.2)
+    steps = Acc()
+    crack_list = []
+    for i in range(n_st):
+        z1 = (i + 1) * rise_
+        ya = y_front + i * tread
+        yb = ya + (tread + 0.06 if i < n_st - 1 else 0.6)
+        x = xs_in[0]
+        first = True
+        while x < xs_in[1] - 0.1:
+            L = rng.uniform(0.62, 1.15) * (rng.uniform(0.5, 1.0) if first else 1.0)
+            first = False
+            xb = min(xs_in[1], x + L)
+            if xs_in[1] - xb < 0.3:
+                xb = xs_in[1]
+            xm = (x + xb) / 2
+            # 오른쪽 위 계단 덩어리가 떨어져 나갔다
+            if i >= 5 and xm > 0.25:
+                x = xb
+                continue
+            bm = bm_box(xb - x - 0.026, yb - ya, 0.22)
+            if i == 4 and xm > 0.25:
+                bm_break(bm, rng, (-(xb - x) * 0.1, 0.02, 0), (1, 0.6, 0.3), facets=3, spread=0.4)
+            if i == 3 and xm > 0.4:
+                bm_break(bm, rng, ((xb - x) * 0.25, 0.08, 0), (1, 0.8, 0.2), facets=2, spread=0.35)
+            # 앞 모서리(디딤판 코)가 많이 닳고 깨졌다
+            bm_chip(bm, rng, rng.randint(2, 4), (0.025, 0.07), zmin=0.0)
+            bm_bevel(bm, 0.016)
+            steps.add(bm, TR((xm, (ya + yb) / 2, z1 - 0.11 + rng.uniform(-0.012, 0.0)), (R(rng.uniform(-0.8, 0.8)), R(rng.uniform(-0.8, 0.8)), R(rng.uniform(-0.5, 0.5)))))
+            if rng.random() < 0.35:
+                crack_list += crack_cutters(rng, (rng.uniform(x + 0.1, xb - 0.1), ya + 0.01, z1), (rng.uniform(-0.4, 0.4), 1, 0), tread * rng.uniform(0.6, 1.0), segs=4)
+            x = xb
+    so = steps.obj("stair_steps")
+    # 디딤판 앞 모서리를 따라 얇게 떨어져 나간 자국
+    sp = []
+    for i in range(n_st):
+        for _ in range(2):
+            x = rng.uniform(-1.1, 1.1)
+            if i >= 5 and x > 0.25:
+                continue
+            p = Vector((x, y_front + i * tread, (i + 1) * rise_ - 0.03))
+            sp.append(spall_cutter(p, (0, -1, 0.6), (rng.uniform(0.12, 0.24), 0.08), 0.025, rng))
+    cut(so, sp + crack_list, voxel=0.01)
+    # 양옆 난간벽 (계단 경사를 따라, 오른쪽은 위쪽이 무너졌다)
+    side = Acc()
+    for sx in (-1, 1):
+        M = TR((sx * 1.36, 0, 0)) @ Matrix.Rotation(R(90), 4, 'Z')
+        if sx < 0:
+            topf = profile([(-1.4, 0.55), (-0.6, 0.95), (0.2, 1.55), (0.9, 2.0), (1.35, 2.1), (1.6, 1.85)])
+        else:
+            topf = profile([(-1.4, 0.5), (-0.7, 0.9), (-0.2, 1.15), (0.2, 0.75), (0.8, 0.55), (1.6, 0.4)])
+        zs = [-0.12, 0.28] + courses(rng, 0.28, 2.3, (0.26, 0.34))[1:]
+        ashlar(side, rng, -1.4, 1.6, zs, topf, -0.14, 0.14, gap=0.026, blen=(0.4, 0.7), skin=(0.12, 0.13), ragged=(0.0, 0.1), missing=0.0, M=M)
+        side.add(core_prism(-1.4, 1.6, topf, -0.14, 0.14, -0.12, inset=0.035), M)
+    so2 = side.obj("stair_sides")
+    # 계단 밑 심: 왼쪽은 계단 모양, 오른쪽 위는 무너진 경사
+    core = Acc()
+    prof = [(y_front + 0.04, -0.12)]
+    for i in range(n_st):
+        prof += [(y_front + i * tread + 0.04, (i + 1) * rise_ - 0.06), (y_front + (i + 1) * tread + 0.04, (i + 1) * rise_ - 0.06)]
+    prof += [(1.48, n_st * rise_ - 0.06), (1.48, -0.12)]
+    # 단면(YZ)을 XZ 다각형으로 만든 뒤 Z 축으로 90도 돌린다: 월드 y = 다각형 x, 월드 x = -(늘인 방향)
+    Rz = Matrix.Rotation(R(90), 4, 'Z')
+    core.add(bm_poly(prof, -0.24, 1.22, 'y'), Rz)                       # 왼쪽 (월드 x -1.22 ~ 0.24): 계단 모양
+    y4 = y_front + 4 * tread
+    profR = [(y, z if y < y4 else min(z, 0.66 + (y - y4) * 0.15)) for y, z in prof]
+    core.add(bm_poly(profR, -1.22, -0.24, 'y'), Rz)                      # 오른쪽 (월드 x 0.24 ~ 1.22): 무너진 경사
+    co = core.obj("stair_core")
+    fallen = Acc()
+    fallen_block(fallen, rng, (1.0, -1.85, 0), (0.75, 0.36, 0.22), rot_z=R(12))
+    fallen_block(fallen, rng, (1.85, -1.2, 0), (0.6, 0.34, 0.22), rot_z=R(75))
+    ext = []
+    # 무너진 오른쪽 위: 심이 매끈한 경사로 보이지 않게 깨진 판석 조각과 잔돌로 덮는다
+    def slope_z(y):
+        return min((min(n_st, max(1, int((y - y_front) / tread) + 1))) * rise_, 0.72 + max(0.0, y - y4) * 0.15) - 0.06
+    for k in range(30):
+        x = rng.uniform(0.32, 1.15)
+        y = rng.uniform(y4 - 0.05, 1.42)
+        g = rng.uniform(0.08, 0.17)
+        q = chunk((0, 0, 0), (g, g * 0.8, g * 0.55), rng, 8)
+        q.data.transform(Matrix.Translation((x, y, slope_z(y) + g * 0.2)))
+        ext.append(q)
+    for k in range(5):
+        x = rng.uniform(0.45, 1.0)
+        y = y4 + 0.15 + k * 0.28 + rng.uniform(-0.05, 0.05)
+        bm = bm_box(rng.uniform(0.4, 0.7), rng.uniform(0.25, 0.36), 0.18)
+        bm_break(bm, rng, (rng.uniform(0.05, 0.15), 0, 0), (1, rng.uniform(-0.5, 0.5), rng.uniform(-0.4, 0.4)), facets=3, spread=0.45)
+        stone_blk(bm, rng, (2, 4), (0.03, 0.07), 0.014)
+        fallen.add(bm, TR((x, y, slope_z(y) + 0.06), (R(rng.uniform(-25, 25)), R(rng.uniform(-25, 25)), rng.uniform(0, 6.28))))
+    rubble_pile(fallen, rng, (0.72, 0.65, 0.62), 0.48, 12, (0.12, 0.28), 0.3, extra=ext)
+    rubble_pile(fallen, rng, (1.05, -1.55, 0), 0.4, 6, (0.12, 0.24), 0.25, extra=ext)
+    fa = fallen.obj("stair_fallen")
+    body = join([so, so2, co, fa] + ext)
+    sculpt(body, 0.01, STONE_LAYERS(1.2, wear=1.3, cracks=0.65), seed=41)
+    set_mat(body, paint("stair_ruin_src", 'stone', moss=0.85, dirt=0.7, streaks=0.6, ao=0.45))
+    low = low_of(body, 10000)
+    tgt = copy(low)
+    v = Vine(random.Random(2), leaf=(0.045, 0.07), leaf_p=0.5)
+    ivy_grow(v, tgt, (-1.52, -1.0, 0.05), seed=2, length=2.0, max_roots=10)
+    ivy_grow(v, tgt, (1.0, 0.2, 0.6), seed=5, length=1.2, max_roots=6)
+    delete(tgt)
+    print("IVY tris", v.tris())
+    return finish("stair_ruin", [body], [low], extras=v.objects(), size=2048, extr=0.05, lod1=0.35, lod2=0.12)
+
+
+# ───────────────────────── 쇠붙이 (울타리·문·등불) ─────────────────────────
+
+
+
+# 소품별 refine_v2 레시피 (kit.RA 를 덮어쓴다). finish 는 k7b 의 같은 소품 finish3 값 (크기 'auto' = 1.5 m 규칙)
+RD = {
+    'pillar_a': dict(finish=dict(size='auto', cage=0.008, cage_reach=0.08, uv_margin=0.002), band_z=(0.0, 0.6)),
+    'pillar_b': dict(finish=dict(size='auto', cage=0.008, cage_reach=0.08, uv_margin=0.002), band_z=(0.0, 0.6)),
+    'wall_ruin_b': dict(slope=0.012),
+    'arch_ruin': dict(slope=0.012),
+    'stair_ruin': dict(),
+}
+
+def pillar_a_d():
+    """기둥 (플루트) — k11 방식 A"""
+    return refine_v2(globals(), pillar_a_v2, dict(RA, **RD['pillar_a']))
+
+def pillar_b_d():
+    """부러진 기둥 — k11 방식 A"""
+    return refine_v2(globals(), pillar_b_v2, dict(RA, **RD['pillar_b']))
+
+def wall_ruin_b_d():
+    """ㄱ자 벽 모서리 — k11 방식 A (+ 위를 보는 비탈 면 중간 깨짐)"""
+    return refine_v2(globals(), wall_ruin_b_v2, dict(RA, **RD['wall_ruin_b']))
+
+def arch_ruin_d():
+    """뾰족 아치 문 — k11 방식 A (+ 위를 보는 비탈 면 중간 깨짐)"""
+    return refine_v2(globals(), arch_ruin_v2, dict(RA, **RD['arch_ruin']))
+
+def stair_ruin_d():
+    """무너진 계단 — k11 방식 A (걷는 면 높이는 옛 판과 같게: 비탈 깨짐 층 없음)"""
+    return refine_v2(globals(), stair_ruin_v2, dict(RA, **RD['stair_ruin']))
 
 
 BUILDERS = [

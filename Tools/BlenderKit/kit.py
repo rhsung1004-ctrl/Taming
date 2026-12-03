@@ -248,7 +248,7 @@ def remesh(o, voxel):
 def _ng_link(ng, a, b):
     ng.links.new(a, b)
 
-def surface(o, layers, seed=0, guide=None, store=None):
+def surface(o, layers, seed=0, guide=None, store=None, mask=None):
     """지오메트리 노드로 표면을 실제로 조각한다 (법선 방향으로 밀고 당김).
     layers: dict 목록
       {'t':'lumps',  'scale':1.5, 'amp':0.02}                         완만한 굴곡
@@ -256,6 +256,7 @@ def surface(o, layers, seed=0, guide=None, store=None):
       {'t':'cracks', 'scale':3,   'width':0.03, 'depth':0.02, 'cover':0.55}  금 (가늘고 깊은 홈)
       {'t':'pits',   'scale':18,  'depth':0.006, 'cover':0.5}          잔 구멍
       {'t':'grain',  'scale':60,  'amp':0.0015}                        잔 결
+      (k10a) terrace 에 'rise' (0~0.3): 턱 벽을 띠의 마지막 그 비율 동안 비스듬히 (수직 턱 대신 깎은 비탈)
       {'t':'strata', 'freq':6,    'amp':0.02, 'warp':0.4}              가로 층리 (절벽)
       {'t':'bark',   'scale':5,   'width':0.12, 'depth':0.025, 'stretch':0.12}   나무껍질 세로 균열 (guide 필요)
                      (v3b) 'ridge': 판 위 잔 물결 비율(기본 0.25, 크면 구겨진 천), 'plate': 판마다 높이 차, 'warp': 골 휘어짐
@@ -263,6 +264,8 @@ def surface(o, layers, seed=0, guide=None, store=None):
       terrace 에 'soft' (기본 0.35): 턱 위를 굴리는 정도. v3 는 0.08~0.12 로 또렷하게
       (v3b) 어느 층이든 'face': (x,y,z) 를 주면 그 방향을 향한 면에만 (face_lo~face_hi 로 부드럽게)
     guide: 나무 뼈대 메쉬 (각 점에 'dir' 속성 = 가지 방향). 껍질 결을 가지 방향으로 늘이는 데 쓴다.
+    mask (k10a): (속성 이름, d0, d1, lo) — 그 정점 속성이 d0 이하면 밀고 당긴 양에 lo 를, d1 이상이면 1 을 곱한다
+      (sculpt_a(edge_fade=…) 가 꺾인 모서리까지 거리 'edist2' 로 모서리 둘레 조각을 덜어 깎은 모서리를 살린다)
     store (k6): 이름을 주면 이 층들의 밀고 당긴 양(m, 음수 = 파인 곳)을 정점 속성으로 남긴다 → paint3(hcav=...) 가
       금·껍질 골을 AO 표본 잡음 없이 정확히 어둡게 칠한다 (결 따라 어두운 금)"""
     ng = bpy.data.node_groups.new("surface", 'GeometryNodeTree')
@@ -371,6 +374,10 @@ def surface(o, layers, seed=0, guide=None, store=None):
             # 턱 바로 위를 살짝 둥글게 (완전 수직이면 굽기에서 계단 현상). v3 는 'soft' 를 0.1 안팎으로 줄여 턱을 또렷하게
             fr = math('FRACT', math('MULTIPLY', n, st))
             soft = maprange(fr, 0.0, 0.25, -L.get('soft', 0.35) / st, 0.0)
+            if L.get('rise', 0.0) > 0:
+                # (k10a) 턱 벽을 띠의 마지막 rise 비율 동안 비스듬히 오르게 (값이 끊기지 않음 = 깎은 비탈 벽). 0 이면 예전처럼 수직 턱.
+                # 큰 턱(바위 4~5 cm)이 수직이면 노멀이 70 도 넘게 누워 굽기 steep 이 커진다 (rock_b 5.6%)
+                soft = math('ADD', soft, maprange(fr, 1.0 - L['rise'], 1.0, 0.0, 1.0 / st))
             v = masked(maprange(math('ADD', q, soft), 0.2, 0.8, -L['amp'], L['amp']), cover(P, L.get('cover', 1.0), L.get('cover_scale', 1.2)))
         elif t == 'fissure':
             # 잡음 등고선 위의 가늘고 구불구불한 금 (그물 모양이 아니라 자연스러운 금)
@@ -449,6 +456,9 @@ def surface(o, layers, seed=0, guide=None, store=None):
             v = math('MULTIPLY', v, maprange(fd.outputs['Value'], L.get('face_lo', 0.3), L.get('face_hi', 0.7), 0.0, 1.0))
         total = v if total is None else math('ADD', total, v)
 
+    if mask and total is not None:
+        mna = N.new('GeometryNodeInputNamedAttribute'); mna.data_type = 'FLOAT'; mna.inputs['Name'].default_value = mask[0]
+        total = math('MULTIPLY', total, maprange(mna.outputs['Attribute'], mask[1], mask[2], mask[3], 1.0))
     setp = N.new('GeometryNodeSetPosition')
     _ng_link(ng, gin.outputs[0], setp.inputs['Geometry'])
     if store and total is not None:
@@ -587,9 +597,17 @@ MOSS = (0.07, 0.13, 0.095)
 MOSS_DEAD = (0.12, 0.12, 0.07)
 
 def paint(name, pal='stone', moss=0.6, moss_color=MOSS, dirt=0.6, streaks=0.5, ao=0.35, edge=0.85, cavity=0.85,
-          grain_bump=1.0, cracks=0.6, streak_dir='z', hue_var=0.5):
+          grain_bump=1.0, cracks=0.6, streak_dir='z', hue_var=0.5, grit=0.0, grit_scale=140.0, moss_ao=(0.35, 0.7), streak_xy=14.0, grit_detail=2.0, grit_c=0.18):
     """굽기 원본 재질. 색 → Base Color(굽기: DIFFUSE 색), 잔 굴곡 → Normal(굽기: NORMAL).
-    pal: PAL 이름 또는 (어두운, 밝은, 모서리) 튜플"""
+    pal: PAL 이름 또는 (어두운, 밝은, 모서리) 튜플
+    (k10a) grit: 잔 알갱이 얼룩 세기 (OVERLAY, 0 = 예전과 같다). grit_scale: 잡음 크기 (물체 좌표, 140 ≈ 7 mm 알갱이).
+      텍셀을 올린(1024 → 2048) 판에서 칠이 흐려 보이지 않게 텍셀 크기 결을 낮은 대비로 더한다.
+      grit_c: 잡음 문턱 반폭 (작을수록 알갱이 대비가 세다. 잡음 값이 0.5 둘레에 몰려 0.18 이면 대비가 약하다).
+      grit_detail 4 + grit_scale = 32 × (새 텍셀 / 옛 텍셀) 이면 옛 'fine' 얼룩(32, 0.4)을 새 텍셀 크기로 한 옥타브 더 내린 것
+    (k10a) moss_ao: 틈 이끼가 붙는 AO 문턱 (AO 가 앞 값 이하면 이끼, 뒤 값 이상이면 없음). 면을 평면으로 쳐낸 판은 AO 가 덜 어두워
+      예전(울렁이는 면) 만큼 이끼가 붙지 않는다 → (0.5, 0.85) 처럼 올린다
+    (k10a) streak_xy: 빗물 자국 가로 잡음 크기 (14 = 예전, 작을수록 굵고 드문 줄). 평면으로 쳐낸 블록 면에서는 14 가 모든 블록에
+      나란한 빗금으로 읽힌다"""
     dark, light, edgec = PAL[pal] if isinstance(pal, str) else pal
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -612,9 +630,12 @@ def paint(name, pal='stone', moss=0.6, moss_color=MOSS, dirt=0.6, streaks=0.5, a
     col = _mix(nt, 'OVERLAY', 0.45, col, _ramp(nt, vor.outputs['Distance'], 0.0, W((0.18, 0.18, 0.24)), 0.8, W((0.82, 0.8, 0.88))))
     fine = _noise(nt, PS, 32, 4)
     col = _mix(nt, 'OVERLAY', 0.4, col, _ramp(nt, fine, 0.3, W((0.25, 0.25, 0.25)), 0.7, W((0.75, 0.75, 0.75))))
+    if grit > 0:
+        gn = _noise(nt, P, grit_scale, grit_detail, 0.5)
+        col = _mix(nt, 'OVERLAY', grit, col, _ramp(nt, gn, 0.5 - grit_c, W((0.2, 0.2, 0.2)), 0.5 + grit_c, W((0.8, 0.8, 0.8))))
     # 빗물 자국: 위에서 아래로 흘러내린 어두운 줄
     if streaks > 0:
-        mp = nt.nodes.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (14, 14, 0.6)
+        mp = nt.nodes.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (streak_xy, streak_xy, 0.6)
         nt.links.new(P, mp.inputs['Vector'])
         st = _ramp(nt, _noise(nt, mp.outputs['Vector'], 3.0, 3), 0.45, W((1, 1, 1)), 0.7, W((0.45, 0.42, 0.55)))
         col = _mix(nt, 'MULTIPLY', streaks, col, st)
@@ -630,7 +651,7 @@ def paint(name, pal='stone', moss=0.6, moss_color=MOSS, dirt=0.6, streaks=0.5, a
     if moss > 0:
         sep = nt.nodes.new('ShaderNodeSeparateXYZ'); nt.links.new(geo.outputs['Normal'], sep.inputs[0])
         up = _ramp(nt, sep.outputs['Z'], 0.35, W((0, 0, 0)), 0.85, W((1, 1, 1)))
-        crev = _ramp(nt, aon.outputs['AO'], 0.35, W((1, 1, 1)), 0.7, W((0, 0, 0)))
+        crev = _ramp(nt, aon.outputs['AO'], moss_ao[0], W((1, 1, 1)), moss_ao[1], W((0, 0, 0)))
         where = _mul(nt, _mul(nt, up, crev, 'MAXIMUM'), _ramp(nt, _noise(nt, P, 2.8, 6), 0.42, W((0, 0, 0)), 0.56, W((1, 1, 1))))
         mc = _ramp(nt, _noise(nt, P, 18, 4), 0.3, W(tuple(c * 0.55 for c in moss_color)), 0.72, W(tuple(c * 1.6 for c in moss_color)))
         col = _mix(nt, 'MIX', _mul(nt, where, moss), col, mc)
@@ -846,14 +867,19 @@ def _bake(low, highs, img, kind, extr, cage=None, margin=16, margin_type='EXTEND
     else:
         bpy.ops.object.bake(type=kind, **kw)
 
-def _save_jpg(img, path, quality=92):
-    """굽힌 색을 그대로(sRGB) 저장한다. save_render 는 장면의 보기 변환(4.0 기본 AgX, 미리보기 뒤에는 Filmic)을
+def _save_jpg(img, path, quality=92, keep_view=False):
+    """(k10a) keep_view=True 면 예전(v2, kit_out) 처럼 장면 보기 변환(AgX)을 입혀 저장한다 — v2 칠(paint)의 색·밝기는 이 변환을 거친 결과로
+    맞춰져 있어, 옛 판을 다듬을 때 칠 성격을 그대로 두려면 이렇게 저장한다.
+    굽힌 색을 그대로(sRGB) 저장한다. save_render 는 장면의 보기 변환(4.0 기본 AgX, 미리보기 뒤에는 Filmic)을
     입혀 색이 바래고 어두워지므로 저장하는 동안만 Standard 로 바꾼다 (v3 에서 고침: 예전 albedo 는 AgX 가 입혀져 있었다)"""
     scn = bpy.context.scene
     s = scn.render.image_settings
     vs = scn.view_settings
     old = (vs.view_transform, vs.look, vs.exposure, vs.gamma)
-    vs.view_transform = 'Standard'; vs.look = 'None'; vs.exposure = 0.0; vs.gamma = 1.0
+    if not keep_view:
+        vs.view_transform = 'Standard'; vs.look = 'None'; vs.exposure = 0.0; vs.gamma = 1.0
+    else:
+        vs.view_transform = 'AgX'; vs.look = 'None'; vs.exposure = 0.0; vs.gamma = 1.0
     s.file_format = 'JPEG'; s.quality = quality; s.color_mode = 'RGB'
     try:
         img.save_render(path)
@@ -1388,7 +1414,7 @@ def finish(name, highs, low_parts, extras=(), size=1024, extr=0.03, lod1=0.35, l
            cage=None, cage_reach=0.2, hard=None, pack=False, samples=None, margin=16, margin_type='EXTEND', uv_margin=0.003,
            uv='smart', uv_weight=None, lod_rule=False, bake_groups=None, probe=None, split_cage=False, despeck=False,
            flat_hard=None, despeck_n=None, flat_smooth=0, blob_fix=None, far_extras=None,
-           backface_fix=None):
+           backface_fix=None, save_view=None):
     """highs: 굽기 원본 / low_parts: 저폴리 조각 (하나로 합쳐 UV를 펴고 Main 재질)
     extras: 굽지 않고 그대로 붙이는 부품 (Glow_* 재질, Foliage 재질을 미리 입힌 것)
     lod1, lod2: LOD 비율 (Main 부분만 줄인다). None 이면 만들지 않는다.
@@ -1599,7 +1625,7 @@ def finish(name, highs, low_parts, extras=(), size=1024, extr=0.03, lod1=0.35, l
         print("WARN BAKE", name, "steep %.2f%% (기준 %.0f%%)" % (steep * 100, WARN_STEEP),
               "rim_soft %.2f%% (기준 %.0f%% 이면서 섬 안쪽 %.2f%% 의 1.5 배)" % (rim_s * 100, WARN_RIM, inner * 100),
               "— 섬 경계·깊은 홈을 광선이 비스듬히 스친다: 저폴리가 큰 면(slice·spall)을 따라가게, 홈 벽을 45도 안팎으로, 단단한 모서리+이음매로")
-    _save_jpg(img_a, os.path.join(OUT, name + "_albedo.jpg"))
+    _save_jpg(img_a, os.path.join(OUT, name + "_albedo.jpg"), keep_view=(save_view == 'agx'))   # (k10a) save_view='agx' = 옛 판 저장
     nbytes = save_png(img_n, os.path.join(OUT, name + "_normal.png"))
     print("FILES", name, "albedo_kb", os.path.getsize(os.path.join(OUT, name + "_albedo.jpg")) // 1024, "normal_kb", nbytes // 1024)
     nm = nt.nodes.new('ShaderNodeNormalMap')
@@ -2380,7 +2406,7 @@ def paint3(name, pal='stone', h=1.0, k=1.0, moss=0.5, moss_color=MOSS, dirt=0.6,
 def finish3(name, highs, low_parts, extras=(), size='auto', cage=0.006, cage_reach=0.2, hard=None, lod1=0.35, lod2=None,
             uv_angle=66, samples=8, uv_margin=0.003, uv='smart', uv_weight=None, lod_rule=True, bake_groups=None, probe=None,
             split_cage=True, despeck=True, flat_hard=None, despeck_n=None, flat_smooth=0, blob_fix=None, far_extras=None,
-            backface_fix=None):
+            backface_fix=None, save_view=None):
     """v3 마무리: 굽기 우리(cage) + UV 다시 배치(pack) + 여백 없이 굽고 빈 곳을 둘레 색으로 메우기(자홍·검정 테두리 없음).
     size: 'auto' = 가장 긴 변 1.5 m 미만 1024, 그 밖 2048 (저장소 용량 규칙, 4096 금지)
     cage: 우리 여유(m), hard: 단단한 모서리 각도(도, 석물 55 안팎·각진 바위 35~40 / 나무 None)
@@ -2391,7 +2417,7 @@ def finish3(name, highs, low_parts, extras=(), size='auto', cage=0.006, cage_rea
                   cage=cage, cage_reach=cage_reach, hard=hard, pack=True, samples=samples, margin=0, uv_margin=uv_margin,
                   uv=uv, uv_weight=uv_weight, lod_rule=lod_rule, bake_groups=bake_groups, probe=probe, split_cage=split_cage,
                   despeck=despeck, flat_hard=flat_hard, despeck_n=despeck_n, flat_smooth=flat_smooth, blob_fix=blob_fix,
-                  far_extras=far_extras, backface_fix=backface_fix)
+                  far_extras=far_extras, backface_fix=backface_fix, save_view=save_view)
 
 # ═════════════════════════ k7b: 블록 석조 칠 (wall_ruin_a v3 레시피를 묶음 전체에) ═════════════════════════
 # wall_ruin_a (v3b, 검토 두 번 통과) 의 paint3 값 그대로 + 검토의 남은 손질 둘:
@@ -3190,3 +3216,269 @@ def tone_final(mat, sat=1.0, gain=1.0):
         col = _vscale(nt, col, gain)
     nt.links.new(col, bsdf.inputs['Base Color'])
     return mat
+
+
+# ═════════════════════════ k10a: 옛 판(v2) 다듬기 — 방식 A ═════════════════════════
+# 이전 판(kit_out)은 v2 sculpt(리메시 + STONE_LAYERS/ROCK_LAYERS) 로 만든 '삭은 잔 형태'(겹겹이 떨어진 턱·금·잔 구멍) 덕에 낡은 돌로 읽힌다.
+# 다만 2~8 m 에서 점토·밀랍처럼 흐물흐물하다. 까닭: (1) 큰 굴곡 lumps 가 넓은 면을 울렁이게 한다, (2) 리메시가 모서리를 복셀만큼 둥글리고
+# (벽 11 mm·바위 14~20 mm), (3) terrace 턱 위를 굴린다(soft 0.35), (4) 저폴리를 조각한 원본에서 줄이고(바위는 soften 으로 다시 굴림)
+# 텍셀이 낮다 (벽 fill 0.13, 바위 1024). 방식 A 는 무늬 자리(같은 씨앗·같은 층)는 그대로 두고 이 넷만 고친다.
+
+def STONE_LAYERS_A(k=1.0, wear=1.0, cracks=0.5, lumps=0.2, soft=0.12, fis_w=0.6, fis_d=1.2, pits=0.7, grain=1.0):
+    """(k10a) STONE_LAYERS 와 같은 층·같은 무늬 자리(씨앗이 같으면 턱·금이 같은 곳에 난다)에 또렷하게 하는 손잡이를 단 것.
+    lumps: 큰 굴곡 배율 (넓은 면 평면), soft: terrace 턱 위 굴림 (0.35 → 0.12 = 깎아 낸 턱),
+    fis_w / fis_d: 금 폭·깊이 배율 (좁고 조금 깊게 = 가장자리 또렷), pits: 잔 구멍 깊이 배율"""
+    return [
+        {'t': 'lumps', 'scale': 1.4 / k, 'amp': 0.005 * k * wear * lumps},
+        {'t': 'terrace', 'scale': 2.2 / k, 'steps': 4, 'amp': 0.006 * k * wear, 'cover': 0.55 * wear, 'cover_scale': 1.6 / k, 'soft': soft},
+        {'t': 'terrace', 'scale': 6.0 / k, 'steps': 3, 'amp': 0.0025 * k * wear, 'soft': soft},
+        {'t': 'fissure', 'scale': 1.6 / k, 'width': 0.012 * fis_w, 'depth': 0.01 * k * fis_d, 'cover': cracks, 'cover_scale': 1.2 / k},
+        {'t': 'fissure', 'scale': 4.5 / k, 'width': 0.01 * fis_w, 'depth': 0.004 * k * fis_d, 'cover': cracks * 0.9},
+        {'t': 'pits', 'scale': 26.0 / k, 'depth': 0.0025 * k * wear * pits, 'cover': 0.6},
+        {'t': 'grain', 'scale': 80.0 / k, 'amp': 0.0006 * k * grain},
+    ]
+
+def _edge_src_all(o, angle=35.0, step=0.004):
+    """(k10a) _edge_src 와 같지만 오목한 꺾임도 넣는다 (떨어진 자국·쐐기 틈의 바닥·벽 테두리)"""
+    from mathutils.kdtree import KDTree
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    bm.transform(o.matrix_world)
+    bm.normal_update()
+    pts = []
+    for e in bm.edges:
+        if len(e.link_faces) != 2 or e.calc_face_angle(0.0) < R(angle):
+            continue
+        a, b = e.verts[0].co, e.verts[1].co
+        n = max(1, int((b - a).length / step))
+        for i in range(n + 1):
+            pts.append(a.lerp(b, i / n))
+    bm.free()
+    if not pts:
+        return None
+    kd = KDTree(len(pts))
+    for i, p in enumerate(pts):
+        kd.insert(p, i)
+    kd.balance()
+    print("EDGESRC", o.name, len(pts))
+    return kd
+
+def edge_fade_put(o, kd, cap=0.2, name='edist2'):
+    """(k10a) 정점마다 (볼록·오목) 꺾인 모서리까지 거리 → name 속성"""
+    me = o.data
+    if name in me.attributes:
+        me.attributes.remove(me.attributes[name])
+    mw = o.matrix_world
+    out = []
+    for v in me.vertices:
+        r = kd.find(mw @ v.co)
+        out.append(min(cap, r[2]) if r[0] is not None else cap)
+    me.attributes.new(name, 'FLOAT', 'POINT').data.foreach_set('value', out)
+
+def sculpt_a(o, voxel, layers, seed=0, snap=True, relax=0, base=None, mode='voxel', edge_fade=None, fade_angle=35.0):
+    """(k10a) v2 sculpt 의 또렷한 판: 리메시 → (snap) 리메시 전 표면에 되붙임(넓은 면 평면·모서리 곧게) → 같은 씨앗의 조각 층.
+    v2 sculpt(o, voxel, layers, seed) 와 무늬 자리가 같다 (씨앗·층 순서가 같으면 surface 의 잡음 좌표가 같다).
+    base: None 이면 저폴리 바탕을 만들지 않는다. 층 목록(빈 목록 가능)이면 되붙이지 않은 리메시 사본에 그 층을 얹어 돌려준다
+      (저폴리를 줄일 바탕 — 되붙인 면은 접힌 잔 삼각형이 있어 줄이면 UV 섬이 쪼개진다, carve(base=True) 와 같은 까닭)
+    mode='octree': 옥트리(SHARP) 리메시 (깨끗한 덩어리), 그 밖은 복셀 + snap
+    edge_fade: (폭 m, lo) — 리메시 전 형태의 꺾인 모서리(fade_angle 도 이상, 볼록·오목) 에서 폭 안쪽은 조각 층을 lo 배로 덜어
+      모서리를 깎은 그대로 둔다 (조각 층의 턱·금이 모서리 위에서 법선 방향으로 밀리면 톱니·밧줄·찢김이 된다)"""
+    origin0(o)
+    kd = _edge_src_all(o, fade_angle, step=max(0.002, voxel * 0.5)) if edge_fade else None
+    b = None
+    if base is not None:
+        b = copy(o)
+        remesh(b, voxel)
+        if base:
+            surface(b, list(base), seed)
+    if mode == 'octree':
+        remesh_octree(o, voxel)
+    elif snap:
+        remesh_sharp(o, voxel, relax)
+    else:
+        remesh(o, voxel)
+    mask = None
+    if kd is not None:
+        edge_fade_put(o, kd, cap=edge_fade[0] * 2)
+        mask = ('edist2', 0.0, edge_fade[0], edge_fade[1])
+    surface(o, list(layers), seed, mask=mask)
+    return b
+
+MOSS_B = (0.026, 0.036, 0.011)    # (k10a) 조금 더 누런 올리브: 돌(파랑 보라)과 섞인 가장자리 화소의 hue 가 청록(140°)으로 가지 않게. AgX 뒤 명도 약 0.16
+
+def stain(mat, color=(0.04, 0.035, 0.05), amount=0.5, scale=3.0, lo=0.5, hi=0.62, detail=6.0, zmax=None):
+    """(k10a) 짙은 물때 얼룩 (MIX, 고정 색). v2 판에서 울렁이는 면의 AO 가 만들던 짙은 얼룩을 평면으로 쳐낸 면에도 남긴다.
+    zmax: 주면 그 높이(m) 아래로 갈수록 짙게 (위는 0)"""
+    nt = mat.node_tree
+    b = nt.nodes["Principled BSDF"]
+    col = b.inputs['Base Color'].links[0].from_socket
+    tc = nt.nodes.new('ShaderNodeTexCoord'); P = tc.outputs['Object']
+    m = _ramp(nt, _noise(nt, P, scale, detail, 0.6), lo, W((0, 0, 0)), hi, W((1, 1, 1)))
+    if zmax is not None:
+        sp = nt.nodes.new('ShaderNodeSeparateXYZ'); nt.links.new(P, sp.inputs[0])
+        zm = nt.nodes.new('ShaderNodeMapRange'); zm.clamp = True
+        nt.links.new(sp.outputs['Z'], zm.inputs['Value'])
+        zm.inputs['From Min'].default_value = 0.0; zm.inputs['From Max'].default_value = zmax
+        zm.inputs['To Min'].default_value = 1.0; zm.inputs['To Max'].default_value = 0.0
+        m = _mul(nt, m, zm.outputs['Result'])
+    out = _mix(nt, 'MIX', _mul(nt, m, amount), col, W(color))
+    nt.links.new(out, b.inputs['Base Color'])
+    return mat
+
+
+def moss_band(mat, z0=0.0, z1=0.6, amount=0.8, color=MOSS_B, scale=2.5, patch=(0.4, 0.54)):
+    """(k10a) 아래쪽에서 기어오르는 이끼 띠 (assets_graves.moss_low 와 같은 식, 덩이 문턱 patch 를 받는다).
+    평면으로 쳐낸 벽은 AO 로 붙던 이끼가 줄어드니 아랫단·줄눈 쪽 이끼를 이것으로 되살린다"""
+    nt = mat.node_tree
+    b = nt.nodes["Principled BSDF"]
+    col = b.inputs['Base Color'].links[0].from_socket
+    tc = nt.nodes.new('ShaderNodeTexCoord'); P = tc.outputs['Object']
+    sep = nt.nodes.new('ShaderNodeSeparateXYZ'); nt.links.new(P, sep.inputs[0])
+    wob = _mul(nt, _noise(nt, P, scale, 4), (z1 - z0) * 0.9)
+    zz = _mul(nt, sep.outputs['Z'], wob, 'SUBTRACT')
+    zl = nt.nodes.new('ShaderNodeMapRange'); zl.clamp = True
+    nt.links.new(zz, zl.inputs['Value'])
+    zl.inputs['From Min'].default_value = z0 - (z1 - z0) * 0.45; zl.inputs['From Max'].default_value = z1 - (z1 - z0) * 0.45
+    zl.inputs['To Min'].default_value = 1.0; zl.inputs['To Max'].default_value = 0.0
+    pm = _ramp(nt, _noise(nt, P, scale * 2.2, 6), patch[0], W((0, 0, 0)), patch[1], W((1, 1, 1)))
+    mask = _mul(nt, _mul(nt, zl.outputs['Result'], pm), amount)
+    mc = _ramp(nt, _noise(nt, P, 26, 5), 0.3, W(tuple(c * 0.6 for c in color)), 0.72, W(tuple(c * 1.35 for c in color)))
+    out = _mix(nt, 'MIX', mask, col, mc)
+    nt.links.new(out, b.inputs['Base Color'])
+    return mat
+
+
+# ═════════════════════════ k11: 방식 A 를 블록 석조 묶음 전체에 (옛 함수를 그대로 다시 돌리기) ═════════════════════════
+# wall_ruin_a_k10a 는 옛 함수를 손으로 고쳐 쓴 것이다. 같은 고침을 11종에 손으로 옮기면 틀리기 쉬워서, 옛 함수(<이름>_v2, 저장소 이력 그대로)를
+# 한 줄도 바꾸지 않고 돌리되 그 묶음 모듈의 전역 이름 몇 개만 잠시 방식 A 판으로 바꿔 끼운다 (refine_v2). 같은 난수 순서·같은 조각 씨앗이라
+# 블록 배치·깨짐·무너진 윤곽·겹겹이 떨어진 턱·금이 옛 판 자리에 그대로 난다 (방식 A 가 이긴 핵심).
+
+class _LayersA(list):
+    """(k11) refine_v2 가 STONE_LAYERS 대신 돌려주는 층 목록. sculpt 바꿔치기가 이것만 방식 A 로 조각한다 (쇠·밧줄 등 다른 층은 옛 그대로)"""
+    pass
+
+RA = dict(vf=0.6, edge_fade=(0.008, 0.6), lumps=0.2, soft=0.12, fis_w=0.9, fis_d=0.6, pits=0.7, cut_voxel=0.004,
+          pal_k=1.11, pals=('stone',), moss_color=MOSS_B, moss_mul=0.85, streaks_mul=0.6, edge_max=0.75,
+          grit=0.45, grit_scale=150.0, grit_detail=2.0, grit_c=0.1, moss_ao=(0.5, 0.88), streak_xy=6.0,
+          stain=0.3, stain_scale=2.2, stain_zmax=2.4, band=0.6, band_z=(0.0, 0.9), band_scale=2.0,
+          slope=0.0, slope_k=None,
+          finish=dict(cage=0.01, cage_reach=0.1, uv_margin=0.001), smooth_uv=False)
+# RA (k11 기본, wall_ruin_a_k10a 의 WA 에서): vf = 옛 리메시 복셀 배율 (0.011 → 0.0066), edge_fade·lumps·soft·fis_*·pits = STONE_LAYERS_A 손잡이.
+#   칠은 옛 paint 인자에 곱한다: 이끼 × moss_mul (k10a 0.8 → 0.6 = 0.75 배, 검토 kr5s·kr5c '줄눈 이끼가 4.5% → 2.8% 로 줄어 조금 마르고 깨끗' →
+#   0.85 배·moss_ao (0.5, 0.88)), 빗물 × streaks_mul, 모서리 빛 ≤ edge_max. 짙어진 만큼 바탕색 pal_k 1.09 → 1.11 (gain 아님).
+#   stain·band = k10a 의 짙은 물때(아래로 갈수록)·아랫단 이끼 띠 (band_z: 띠 높이 m, 다리처럼 땅이 z=0 이 아닌 소품은 바꾼다).
+#   slope: (검토 '무너진 비탈 면이 넓은 매끈한 평면') 위를 보는 면에만 중간 크기(턱 높이 slope × k m) 깨짐 층 하나를 맨 뒤에 더한다
+#     (맨 뒤라 앞 층의 잡음 자리는 그대로). 0 = 없음 (wall_ruin_a_k10a 와 같음).
+#   finish: finish3 인자 (save_view='agx' 는 늘 넣는다). smooth_uv: 큰 랜드마크처럼 smooth_uv_parts + uv='keep' 로 펼 때 그 함수.
+
+def _cut_parts_multi(a, cutters, cut_one, voxel=0.004):
+    """(k11) k10a cut_parts 를 커터 여럿으로: a 를 떨어진 조각(블록)으로 나누고, 조각마다 상자가 겹치는 커터로만 판다 (cut_one = 그 묶음의 cut_safe).
+    한꺼번에 파다 열린 모서리가 생기면 cut_safe 가 블록 전체를 리메시해 모든 블록 모서리가 둥글어지던 것을 막는다.
+    결과는 a 자체 (옛 함수가 cut(...) 의 반환값을 쓰지 않고 a 를 계속 쓰므로 a 가 남게 합친다)"""
+    def bb(o):
+        ps = [o.matrix_world @ Vector(c) for c in o.bound_box]
+        return Vector([min(p[i] for p in ps) for i in range(3)]), Vector([max(p[i] for p in ps) for i in range(3)])
+    act(a)
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
+    parts = [a] + [o for o in bpy.context.selected_objects if o != a]
+    boxes = [bb(c) for c in cutters]
+    n = 0
+    for p in parts:
+        pmin, pmax = bb(p)
+        hits = [c for c, (cmin, cmax) in zip(cutters, boxes) if all(pmin[i] <= cmax[i] and pmax[i] >= cmin[i] for i in range(3))]
+        if hits:
+            cut_one(p, [copy(c) for c in hits], voxel=voxel)
+            n += 1
+    for c in cutters:
+        delete(c)
+    print("CUTPARTS", a.name, len(parts), "parts", n, "cut", len(cutters), "cutters")
+    return join(parts)
+
+def refine_v2(g, fn, R):
+    """(k11) 옛 판(v2) 함수 fn 을 그대로 돌리되 묶음 모듈의 전역(g = 그 모듈 globals()) 몇 개를 잠시 방식 A 판으로 바꾼다. R: RA 를 덮어쓴 dict.
+      STONE_LAYERS(k, wear, cracks) → STONE_LAYERS_A(같은 k·wear·cracks, 손잡이 R) (+ slope 층)
+      sculpt(o, voxel, 위 층, seed) → sculpt_a(o, voxel × vf, …, seed, base=[], edge_fade) = 되붙인 리메시(블록 면 평면·모서리 곧게) + 저폴리 바탕
+      low_of(조각한 몸, n) → 되붙이지 않은 바탕에서 같은 n 으로 (되붙인 면의 접힌 잔 삼각형이 UV 섬을 쪼개지 않게)
+      cut → _cut_parts_multi (블록마다 파기)
+      paint(pal 'stone' …) → 바탕색 × pal_k, 이끼 색 MOSS_B·× moss_mul, grit, moss_ao, streak_xy, 빗물 × streaks_mul + stain + moss_band
+      moss_low(색 MOSS) → MOSS_B (큰 석조물 big_stone_mat 의 아래 이끼 띠도 올리브로)
+      finish / finish_lm → finish3(**R['finish'], save_view='agx') — 굽기 우리·빽빽한 UV(텍셀↑)·AgX 저장(옛 칠 밝기 그대로)"""
+    keys = ('STONE_LAYERS', 'sculpt', 'low_of', 'cut', 'paint', 'moss_low', 'finish', 'finish_lm')
+    saved = {k: g[k] for k in keys if k in g}
+    bases = {}
+
+    def L_(k=1.0, wear=1.0, cracks=0.5):
+        ls = _LayersA(STONE_LAYERS_A(k, wear, cracks, lumps=R['lumps'], soft=R['soft'], fis_w=R['fis_w'], fis_d=R['fis_d'], pits=R['pits']))
+        if R.get('slope', 0) > 0:
+            kk = R['slope_k'] or k
+            ls.append({'t': 'terrace', 'scale': 1.7 / kk, 'steps': 3, 'amp': R['slope'] * kk, 'cover': 0.6, 'cover_scale': 1.1 / kk,
+                       'soft': R['soft'], 'face': (0, 0, 1), 'face_lo': 0.35, 'face_hi': 0.75})
+        return ls
+
+    def S_(o, voxel, layers, seed=0):
+        if not isinstance(layers, _LayersA):
+            return saved['sculpt'](o, voxel, layers, seed)
+        b = sculpt_a(o, voxel * R['vf'], list(layers), seed=seed, base=[], edge_fade=R['edge_fade'])
+        bases[o.name] = b
+        print("REFINE sculpt", o.name, "voxel", round(voxel, 4), "→", round(voxel * R['vf'], 4), "tris", tri_count(o))
+        return o
+
+    def LO_(high, tris, *a, **kw):
+        b = bases.pop(high.name, None)
+        if b is None:
+            return saved['low_of'](high, tris, *a, **kw)
+        r = saved['low_of'](b, tris, *a, **kw)
+        delete(b)
+        return r
+
+    def C_(a, *cutters, voxel=0.008):
+        flat = []
+        for c in cutters:
+            flat += list(c) if isinstance(c, (list, tuple)) else [c]
+        if not flat:
+            return a
+        return _cut_parts_multi(a, flat, saved['cut'], R['cut_voxel'])
+
+    def P_(name, pal='stone', moss=0.6, moss_color=MOSS, **kw):
+        if not (isinstance(pal, str) and pal in R['pals']):
+            return saved['paint'](name, pal, moss=moss, moss_color=moss_color, **kw)
+        dark, light, edgec = PAL[pal]
+        p2 = (tuple(c * R['pal_k'] for c in dark), tuple(c * R['pal_k'] for c in light), edgec)
+        kw['edge'] = min(kw.get('edge', 0.85), R['edge_max'])
+        kw['streaks'] = kw.get('streaks', 0.5) * R['streaks_mul']
+        m = saved['paint'](name, p2, moss=moss * R['moss_mul'], moss_color=R['moss_color'] if moss_color is MOSS else moss_color,
+                           grit=R['grit'], grit_scale=R['grit_scale'], grit_detail=R['grit_detail'], grit_c=R['grit_c'],
+                           moss_ao=R['moss_ao'], streak_xy=R['streak_xy'], **kw)
+        if R['stain'] > 0:
+            stain(m, amount=R['stain'], scale=R['stain_scale'], lo=0.48, hi=0.6, zmax=R['stain_zmax'])
+        if R['band'] > 0:
+            moss_band(m, R['band_z'][0], R['band_z'][1], R['band'], R['moss_color'], scale=R['band_scale'], patch=(0.42, 0.56))
+        return m
+
+    def ML_(mat, z0=0.0, z1=0.3, amount=0.8, color=MOSS, **kw):
+        return saved['moss_low'](mat, z0, z1, amount, R['moss_color'] if color is MOSS else color, **kw)
+
+    def _clean():
+        for b in list(bases.values()):
+            delete(b)
+        bases.clear()
+
+    def F_(name, highs, low_parts, extras=(), size=1024, extr=0.03, lod1=0.35, lod2=None, far_extras=None, **kw):
+        _clean()
+        if R.get('smooth_uv'):
+            low_parts = R['smooth_uv'](low_parts)
+        fk = dict(R['finish'])
+        if R.get('smooth_uv'):
+            fk['uv'] = 'keep'
+        sz = fk.pop('size', size)
+        return finish3(name, highs, low_parts, extras=extras, size=sz, lod1=lod1, lod2=lod2, far_extras=far_extras, save_view='agx', **fk)
+
+    rep = {'STONE_LAYERS': L_, 'sculpt': S_, 'low_of': LO_, 'cut': C_, 'paint': P_, 'moss_low': ML_, 'finish': F_, 'finish_lm': F_}
+    try:
+        for k in saved:
+            g[k] = rep[k]
+        return fn()
+    finally:
+        for k, v in saved.items():
+            g[k] = v
+        _clean()
