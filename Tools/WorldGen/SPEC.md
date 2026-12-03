@@ -24,7 +24,7 @@ Assets/_Necro/Art/World/Ch1/
     detail_0.png, detail_1.png 풀·땅 잡동사니 밀도 RGBA (details 0~3, 4~7). 2048 × 2048 (1m 칸). 0~255 → 칸당 0~maxPerCell 개
                               (지금: detail_0 = grass_a·grass_b·grass_dead·fern_a, detail_1 = weeds·reed·pebbles_a·twigs_a)
     detail_2.png              details 8~11 밀도 RGBA (지금: bones_bits·leaf_litter·shrub_dry·mushrooms_glow). details 가 8 개 넘을 때만 있다
-    detail_3.png              details 12~15 밀도 RGBA (2단계 D: 중간 키 땅 덮개 tussock_tall·bracken·thistle·heath_mound). details 가 12 개 넘을 때만 있다
+    detail_3.png              details 12~15 밀도 RGBA (2단계 D: 중간 키 땅 덮개 tussock_tall·thistle·heath_mound = R·G·B. bracken 은 `COVER_KINDS_OFF` 로 꺼서 details 15 개, A 채널은 비어 있다). details 가 12 개 넘을 때만 있다
                               화소 정렬: splat/detail 화소 (열 i, 아래에서 j 번째 줄) = 높이 격자점 (x = i, z = j) 의 값.
                               Unity 도구는 알파맵을 그 위치에서 읽고, 풀 칸 c([c, c+1) m)는 화소 c, c+1 (가로·세로 넷)의 평균을 쓴다
     trees.json                지형 나무 인스턴스
@@ -120,7 +120,7 @@ META 항목은 `Tools/BlenderKit/README.md` 참고. `kind` 는 다섯 가지다:
 | `scatter` | objects.json (작은 흩뿌림: 해골·초·꽃·버섯. 풀에 가리지 않게 둘레 풀을 조금 넓게 걷는다) | 일반 프리팹 (prop 과 같다) |
 | `landmark` | objects.json (큰 구조물) | 일반 프리팹 (가림 컬링의 가리는 쪽) |
 | `tree` | trees.json | 지형 나무 프로토타입 (충돌은 캡슐, `collider: none` 이면 없음) |
-| `detail` | world.json `details` + detail_*.png | 지형 풀 (전용 재질 `Foliage_Detail`). 땅 잡동사니(clutter 묶음)도 kind detail 이지만 재질 슬롯이 Main 이라 소품과 같은 굽기 재질(URP Lit, 인스턴싱 켬)로 그린다. clutter 묶음의 땅 덮개 4종(2단계 D)은 재질 슬롯이 Foliage 라 풀처럼 `Foliage_Detail` 로 그린다 |
+| `detail` | world.json `details` + detail_*.png | 지형 풀 (전용 재질 `Foliage_Detail`). 땅 잡동사니(clutter 묶음)도 kind detail 이지만 재질 슬롯이 Main 이라 소품과 같은 굽기 재질(URP Lit, 인스턴싱 켬)로 그린다. clutter 묶음의 땅 덮개 3종(2단계 D, bracken 은 꺼 둠)은 재질 슬롯이 Foliage 라 풀처럼 `Foliage_Detail` 로 그린다 |
 
 ## cliffs.bin (산 벽 덮개, w6a)
 

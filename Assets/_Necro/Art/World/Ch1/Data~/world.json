@@ -145,6 +145,24 @@
    "maxPerCell": 0.5,
    "minScale": 0.9,
    "maxScale": 1.6
+  },
+  {
+   "asset": "tussock_tall",
+   "maxPerCell": 1.5,
+   "minScale": 0.85,
+   "maxScale": 1.25
+  },
+  {
+   "asset": "thistle",
+   "maxPerCell": 1.05,
+   "minScale": 0.85,
+   "maxScale": 1.2
+  },
+  {
+   "asset": "heath_mound",
+   "maxPerCell": 1.12,
+   "minScale": 0.8,
+   "maxScale": 1.3
   }
  ],
  "pois": [
@@ -274,7 +292,7 @@
    "name": "검은 숲",
    "p": [
     562,
-    45.79,
+    45.72,
     722
    ],
    "r": 160,

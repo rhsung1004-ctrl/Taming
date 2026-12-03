@@ -151,6 +151,13 @@ COVER_PEAK = 1.5             # 포기 몰림 가운데 배율 (detail 최대 개
 COVER_SECOND = 0.2           # 덩이 안 둘째 종류 몫
 COVER_GRASS_BY = {"tussock_tall": 0.7, "bracken": 0.7, "thistle": 0.25, "heath_mound": 0.22}   # 덮개 덩이 안 풀 걷는 비율 (히스·엉겅퀴는 포기 사이가 맨땅이었다)
 COVER_GROVE = 0.8            # 나무 무리 바닥 고사리 덩이 세기 (검토 wr4 N7: 무리 바닥이 낙엽 맨땅)
+# 2단계 D 통합 (검토 wr5): 끈 땅 덮개. kit manifest 에 있어도 없는 것으로 본다 (load_manifest 에서 뺀다) → detail 채널·군락·숲 바닥 고사리
+# (COVER_GROVE)·덩이 둘째 종류 섞임(COVER_SECOND) 모두에서 빠지고, 그 군락 몫은 다른 덮개·빈 풀밭으로 넘어간다. 군락 무늬는 난수 흐름을
+# 쓰지 않아 소품·나무 배치는 그대로다. COVER_SHARE 칸만 0 으로 하면 둘째 종류 섞임으로 남으니 이것으로 끈다.
+# 고사리(bracken): 2~8 m 에서 연어빛 큰 깃잎(옻나무 가지처럼), 0~3 m 에서 평평한 잎 카드로 읽히고 게임 카메라를 가렸다 (wr5 R3).
+# 깃을 2~3 배 잘게·올리브 쪽 색으로 다시 만들면 () 로 켠다 (켜면 생성 결과가 바뀐다 — 저장소 Ch1 을 다시 넣어야 한다).
+# Tools/BlenderKit/publish.py 의 OFF 목록(저장소로 옮기지 않는 소품)과 함께 바꾼다.
+COVER_KINDS_OFF = ("bracken",)
 
 
 def detail_list(meta):
@@ -6590,6 +6597,8 @@ def load_manifest(path):
     for f in files:
         d = json.load(open(f))
         for k, v in d.items():
+            if k in COVER_KINDS_OFF:                   # 끈 땅 덮개는 manifest 에 없는 것처럼 (위 COVER_KINDS_OFF)
+                continue
             meta[k] = dict(v.get("meta", {}))
             meta[k]["_size"] = v.get("size")          # Blender 축 (x, y, z) = Unity (x, z, y)
     return meta

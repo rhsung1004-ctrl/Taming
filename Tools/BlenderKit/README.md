@@ -13,23 +13,23 @@ blender -b --python-exit-code 1 -P build.py -- <출력> <묶음> [이름,이름|
 - 결과: `<이름>.fbx` (LOD0, LOD1[, LOD2]), `<이름>_albedo.jpg`, `<이름>_normal.png`, `manifest_<묶음>.json`, 미리보기 `_pv_<묶음>_*.png`
 - 저장소에 넣기: `python3 publish.py <빌드 출력 폴더>` → `manifest_<묶음>.json` 을 합친 `manifest.json` 과 모델·텍스처를 `Graveyard` 로 복사
 
-## 묶음과 소품 (지금 manifest.json, 84종)
+## 묶음과 소품 (지금 manifest.json, 87종)
 
 | 묶음 (`assets_<묶음>.py`) | 수 | 소품 | 지금 저장소 판 |
 | --- | --- | --- | --- |
-| ruins | 11 | altar, arch_ruin, fence, fence_gate, lantern, pillar_a, pillar_b, rubble, stair_ruin, wall_ruin_a, wall_ruin_b | 예전 방식 (v2). wall_ruin_a 는 v3 시범 뒤 이전 판으로 되돌림 |
-| graves | 11 | bone_pile, candles, coffin, grave_cross, grave_obelisk, grave_slab_a, grave_slab_b, grave_slab_c, grave_sunken, grave_tomb, skull | 예전 방식 (v2) |
-| landmarks | 8 | bridge_ruin, cathedral_ruin, crypt, gate_great, statue_angel, statue_reaper, watchtower_ruin, well | 예전 방식 (v2) |
-| nature | 14 | cliff_a, cliff_b, cliff_c, dead_tree_a, dead_tree_b, dead_tree_c, log_fallen, rock_a, rock_b, rock_c, rock_flat, roots, stump, tree_giant | 예전 방식 (v2) |
+| ruins | 11 | altar, arch_ruin, fence, fence_gate, lantern, pillar_a, pillar_b, rubble, stair_ruin, wall_ruin_a, wall_ruin_b | **pillar_a·pillar_b·wall_ruin_a 는 2단계 D 방식 A 새 판** (아래 '2단계 D 형태 재설계'). 나머지는 예전 방식 (v2) |
+| graves | 11 | bone_pile, candles, coffin, grave_cross, grave_obelisk, grave_slab_a, grave_slab_b, grave_slab_c, grave_sunken, grave_tomb, skull | 예전 방식 (v2). grave_slab_a 2단계 D 시범은 검토가 갈려 old |
+| landmarks | 8 | bridge_ruin, cathedral_ruin, crypt, gate_great, statue_angel, statue_reaper, watchtower_ruin, well | 예전 방식 (v2). 블록 석조 6종은 2단계 D 방식 A 로 다시 만들어 봤지만 모두 old |
+| nature | 14 | cliff_a, cliff_b, cliff_c, dead_tree_a, dead_tree_b, dead_tree_c, log_fallen, rock_a, rock_b, rock_c, rock_flat, roots, stump, tree_giant | 예전 방식 (v2). rock_b 2단계 D 시범은 old |
 | bones | 6 | bone_spike, bones_scatter, dragon_claw, dragon_ribs, dragon_skull, dragon_spine | 예전 방식 (v2) |
 | foliage | 12 | bramble, bush_dead, fern_a, flower_lily, grass_a, grass_b, grass_dead, lotus_glow, mushroom_glow, mushroom_toxic, reed, weeds | 굽지 않는 식물 (잎 아틀라스) |
 | scenes | 16 | banner_torn, brazier, campfire, cart_broken, gallows, hanging_cage, iron_fence, mausoleum_small, obelisk_chained, sarcophagus, shrine_roadside, skeleton_remains, soul_crystal, standing_stone, stone_wall_low, tent_torn | v3 (아래 'scenes 묶음') |
-| clutter | 6 | bones_bits, leaf_litter, mushrooms_glow, pebbles_a, shrub_dry, twigs_a | v3, 지형 detail (아래 'clutter 묶음'. pebbles_a 는 kfix 판) |
+| clutter | 6 + 3 | bones_bits, leaf_litter, mushrooms_glow, pebbles_a, shrub_dry, twigs_a + 땅 덮개 heath_mound, thistle, tussock_tall | 잡동사니 6: v3, 지형 detail (pebbles_a 는 kfix 판). 덮개 3: 굽지 않는 Foliage (2단계 D). 덮개 `bracken` 은 빌드되지만 publish.py 가 옮기지 않는다 (`OFF` 목록, 월드에서도 끔, 아래 '중간 키 땅 덮개') |
 
-- kind: prop 46 · landmark 10 · scatter 8 (= 일반 64) · tree 8 · detail 12 (풀 6 + 땅 잡동사니 6). 광원(META light) 19, 그중 `far` 140 인 등대 빛 5 (brazier, campfire, mausoleum_small, shrine_roadside, soul_crystal).
+- kind: prop 46 · landmark 10 · scatter 8 (= 일반 64) · tree 8 · detail 15 (풀 6 + 땅 잡동사니 6 + 땅 덮개 3). 광원(META light) 19, 그중 `far` 140 인 등대 빛 5 (brazier, campfire, mausoleum_small, shrine_roadside, soul_crystal).
 - META `detail` 을 적은 것은 scenes 16종뿐이다. 나머지는 이름·tags 로 정한다 (아래 META).
 - `assets_test.py` 는 시험용 묶음이라 manifest 에 없다.
-- 2단계 v3 시범(묘비·바위·고목·블록 석조)의 최종 결정은 작업 보관의 `_decision.json` 에 있다: 15개 모두 "old" (이전 판). 이유는 아래 각 절.
+- 2단계 C v3 시범(묘비·바위·고목·블록 석조)의 결정은 15개 모두 "old" (이전 판). 2단계 D 형태 재설계의 결정(작업 보관 `kit_v3d/_decision.json`)은 블록 석조 12종 중 **pillar_a·pillar_b·wall_ruin_a 만 "new"**, 묘비·바위 시범은 old. 이유는 아래 각 절.
 
 ## 미술 기준 (가장 중요)
 
@@ -202,6 +202,8 @@ finish3("이름", [body], [low], extras=[...], cage=0.006, hard=55)     # size='
 
 ### 블록 석조 묶음 v3 (k7b): wall_ruin_a 레시피를 넓힌 것 — 통과 못 함, 11종 모두 이전 판
 
+> 2단계 D 에서 이 묶음은 다른 방식('옛 판 다듬기')으로 다시 넓혀 pillar_a·pillar_b·wall_ruin_a 가 새 판이 됐다 (아래 '2단계 D 형태 재설계'). 이 절은 v3 (k7b) 기록이다.
+
 - 상태 (2026-11-29, 3회차까지): ruins 5종·landmarks 6종 모두 '이전 판보다 확실히 낫다'가 아니어서 "old". 레시피를 낸 wall_ruin_a 도 kfix·kr4 뒤 "old" (아래 kfix 절).
   원인: (1) paint3 마지막 배율 gain × pivot^−contrast (contrast 0.2·gain 1.6 → 2.54 배) 때문에 이끼 없는 맨 돌·윗면이 흰 서리·라벤더 막처럼 떴다.
   (2) 이전 판이 나아 보이는 큰 까닭은 색이 아니라 블록 면의 깎은 금·깨짐·홈이다 (알베도 hf 이전 0.07~0.085, 새 판 0.01~0.03). 칠로는 메우지 못한다.
@@ -272,7 +274,7 @@ finish3("이름", [body], [low], extras=[...], cage=0.006, hard=55)     # size='
 
 독립 검토 kr3 이 "fix"·needs_work 로 돌린 셋을 고쳤다. 모든 판단은 Blender Cycles 로 월드 룩을 흉내 낸 렌더로 했다 (Unity 미실행).
 
-- **wall_ruin_a → 후처리 뒤 "v3" 로 했다가, 독립 검토 kr4 에서 "old" 로 되돌렸다 (최종: 저장소는 이전 판).** 처음 문제: 채도 0.278·파랑 치우침 0.103 이 이전 판(0.212·0.077) +10%·+0.02 를 넘어 예배당 장면에서 파란 새 벽돌로 떴다.
+- **wall_ruin_a → 후처리 뒤 "v3" 로 했다가, 독립 검토 kr4 에서 "old" 로 되돌렸다 (2단계 C 최종: 이전 판. 2단계 D 에서 방식 A `wall_ruin_a_k10a` 새 판으로 바뀌었다 — 아래 절).** 처음 문제: 채도 0.278·파랑 치우침 0.103 이 이전 판(0.212·0.077) +10%·+0.02 를 넘어 예배당 장면에서 파란 새 벽돌로 떴다.
   굽은 알베도에 후처리만 걸었다 (선형 공간): 채도 25% 덜기(휘도 쪽으로 섞기, `tone_final(sat=0.75)` 과 같은 식) → 감마 0.97 (어두운 쪽만 살짝 올림)
   → sRGB 휘도 0.62 위를 부드럽게 누름 (`l' = 0.62 + (l−0.62) / (1 + (l−0.62)/0.06)`, 색 비율 유지).
   결과: UV 채도 0.220, 파랑 0.080, 명도 0.350 (이전 0.372), lum>0.7 0%. 장면 벽 영역 채도·파랑이 이전 판과 같다 (0.324/0.144 ↔ 0.321/0.140).
@@ -297,6 +299,82 @@ finish3("이름", [body], [low], extras=[...], cage=0.006, hard=55)     # size='
   - 결과: 알베도 명도 0.291 → 0.224, p95 0.401 → 0.328, 채도 0.084, 파랑 −0.012. 삼각형 168 → 266. BAKE miss 0·steep 0%.
     들판 렌더 (review_k7/field2.py 와 같은 판) 잡동사니 화소 p90 / 땅 p90: eye +19% → +8.5%, game +12% → +3%, far −2% → −6%.
     낮은 옆 달빛의 밝은 '종이 피라미드'는 없어졌다. game 시점에서는 땅보다 조금 어두운 젖은 돌로 읽힌다 (평균 −16%).
+
+### 2단계 D 형태 재설계 — 방식 A '옛 판 다듬기' (k10a 시범 → k11 블록 석조 넓히기)
+
+**무엇이 왜 이겼나.** 2단계 C 까지 v3(평평한 큰 면·곧은 모서리 + paint3 칠)는 또렷하지만 면의 잔 형태가 없어(알베도 hf 0.01~0.03)
+'새 돌·플라스틱'으로 읽혀 블록 석조 11종·묘비·바위가 모두 이전 판(kit_out, v2)에 졌다. 2단계 D 는 칠이 아니라 형태로 두 방식을 나란히 시범했다.
+- 방식 A (k10a): 이전 판을 만든 옛 함수(저장소 이력 그대로)에서 출발해, 같은 난수·같은 조각 씨앗(→ 블록 배치·무너진 윤곽·겹겹이 떨어진 턱·금이 옛 자리)은
+  두고 흐물흐물한 까닭만 고친다: 고운 리메시를 원래 면에 되붙임(블록 면 평면·모서리 곧게), 조각 층을 또렷하게(`STONE_LAYERS_A`: 큰 굴곡 0.2 배,
+  턱 굴림 0.35 → 0.12, 금 좁게), 꺾인 모서리 둘레는 조각을 덜기(`edge_fade`), 저폴리는 되붙이지 않은 바탕에서, 굽기는 우리(cage)·빽빽한 UV(텍셀 약 3.6 배)·AgX 저장.
+- 방식 B (k10b): v3 에 형태 풍화(침식 골 그물·금·떨어짐)를 더한 것.
+- 독립 검토 둘 (kr5s 게임 시점·장면, kr5c 2~3 m 깎인 품질): **wall_ruin_a 는 둘 다 A 를 골랐고 둘 다 '확실히 낫다'** (블라인드 game2 두 자름 모두 A).
+  grave_slab_a 는 kr5s old / kr5c A 로 갈렸고 (이끼 23% → 5% 로 몸돌이 고른 연보라), rock_b 는 둘 다 '확실히 낫지 않음' (정면 겹 사각 턱, steep 3.45%).
+  → 블록 석조 묶음만 넓혔다. 묘비·바위·고목은 이전 판 그대로.
+
+**코드** (모두 새 함수·선택 인자라 기본값이면 예전과 같다. BUILDERS 는 2단계 D 통합(i3)에서 결정이 new 인 셋만 바꿨다 — 아래 '통합')
+- kit.py k10a 절: `STONE_LAYERS_A`, `sculpt_a(…, base=[], edge_fade=(폭, lo))`, `_edge_src_all`·`edge_fade_put`, `surface(mask=)`·terrace `rise`,
+  `paint(grit, grit_scale, grit_detail, grit_c, moss_ao, streak_xy)`, `stain`, `moss_band`, `MOSS_B`, `_save_jpg(keep_view)`, `finish/finish3(save_view='agx')`.
+- kit.py k11 절: `refine_v2(globals(), 옛 함수, R)` — 옛 함수를 한 줄도 바꾸지 않고 돌리되 그 묶음 모듈의 전역 `STONE_LAYERS`·`sculpt`·`low_of`·`cut`·
+  `paint`·`moss_low`·`finish`·`finish_lm` 을 잠시 방식 A 판으로 바꿔 낀다 (wall_ruin_a_k10a 를 손으로 고친 것과 같은 일을 11종에 틀림없이).
+  레시피 기본값 `RA`, 소품별 덮어쓰기는 각 모듈의 `RD`. `_cut_parts_multi`: 떨어진 블록마다 겹치는 커터로만 판다
+  (한꺼번에 파다 열린 모서리가 생기면 블록 전체가 8~11 mm 로 다시 리메시돼 모든 모서리가 둥글어지던 것).
+- assets_ruins.py: `wall_ruin_a_k10a` (시범 승자, `WA`), `wall_ruin_a_v2`·`cut_parts` (k10a), `pillar_a/pillar_b/wall_ruin_b/arch_ruin/stair_ruin_v2`
+  (옛 함수, 저장소 18da915 그대로), `<이름>_d` (= `refine_v2`). assets_landmarks.py: `well/bridge_ruin/crypt/watchtower_ruin/cathedral_ruin/gate_great_v2` + `<이름>_d`.
+- v3 함수(`wall_ruin_a`, `wall_ruin_b` …, k7b)는 이름 그대로 남는다.
+- 빌드: 저장소 build.py 는 그대로이고, 넓힌 판은 BUILDERS 를 `<이름>_d` 로 바꿔 낀 실행기로 만들었다
+  (`flock … blender -b --python-exit-code 1 -P build_d.py -- <출력> ruins|landmarks 이름,이름 nopreview`, 작업 폴더 k11). 통합 때는 BUILDERS 의 함수만 바꾸면 된다.
+
+**레시피 (`RA`, wall_ruin_a_k10a 의 `WA` 에서)**
+| 단계 | 값 |
+| --- | --- |
+| 조각 | `sculpt_a(o, 옛 복셀 × 0.6, STONE_LAYERS_A(옛 k·wear·cracks, lumps 0.2, soft 0.12, fis_w 0.9, fis_d 0.6, pits 0.7), 같은 씨앗, edge_fade (0.008, 0.6))` |
+| 파기 | `_cut_parts_multi` (블록마다, 다시 팔 때 4 mm) |
+| 저폴리 | 되붙이지 않은 리메시 바탕에서 옛 삼각형 수 그대로 |
+| 칠 | 옛 `paint` 인자 그대로 + 바탕색 × 1.11, 이끼 `MOSS_B` × 0.85, `moss_ao (0.5, 0.88)`, 빗물 × 0.6·`streak_xy` 6, 모서리 빛 ≤ 0.75, `grit` (150/m, 0.45, c 0.1), `stain` (0.3, 아래로 짙게 zmax 2.4 m), `moss_band` (0~0.9 m, 0.6) |
+| 굽기 | `finish3(cage 0.01, cage_reach 0.1, uv_margin 0.001, save_view='agx')`, 크기 'auto' (1.5 m 규칙) |
+| 소품별 (`RD`) | 기둥: cage 0.008, 이끼 띠 0~0.6 m / 벽 모서리·아치: 위를 보는 비탈 면 중간 깨짐 층 `slope` 0.012 / 큰 랜드마크: 우리·reach 를 옛 extr 에 맞춤, `smooth_uv_parts` + uv 'keep', 이끼 띠 없음, stain 높이 = 건물 높이 |
+
+**결과 (k11, 2026-12-03)** — 월드(world_final)에 많이 놓인 순서, 소품마다 빌드 2회 상한. 판정은 작업자 자기 확인(review 4뷰 G8·M2·R3·Q5 old | 시범 승자 | 새, 예배당 장면 game2)이고
+최종은 독립 검토(kr6). 넓힌 판·결정은 작업 폴더 `kit_v3d` (`_decision.json`), 빌드 실행기·확인 도구는 `k11`.
+
+| 소품 (월드 개수) | 결정 | 빌드 | 근거 (렌더 평균 = 옛 판 대비, hf = UV 섬 알베도 고주파) |
+| --- | --- | --- | --- |
+| pillar_a (241) | **new** | 1 | 2 m 에서 플루트가 곧고 면이 평평, 옛 판의 녹은 점토 북(drum)이 사라짐. 8 m 에서도 플루트가 또렷. 평균 −2~−9%, hf 0.076 ≥ 0.073, 크기 −1.6%, steep 2.51% (줄무늬 안 보임) |
+| wall_ruin_a (40) | **new** | 0 (시범 승자 그대로) | kr5s·kr5c 둘 다 '확실히 낫다' |
+| wall_ruin_b (29) | old | 1 | 옛 함수가 kit_out 과 다른 돌무더기를 만든다 (아래 '배운 것' 1). 높이 −8%, 떨어진 조각 13/16 자리 다름, 위가 매끈한 비탈 |
+| pillar_b (15) | **new** | 2 | 1회차(2048)는 hf 0.056 < 0.070 → 2회차 1024·바탕색 1.16·이끼 1.0: hf 0.099, 평균 −6~−8%, 플루트·부러진 단면 또렷, 누운 토막에 올리브 이끼 |
+| arch_ruin (14) | old | 1 | 블록은 또렷하지만 깊이 +7.5% (떨어진 홍예석 자리, '배운 것' 1), 덩굴이 크게 줄고 오른쪽 기둥 깨짐이 없어 더 멀쩡해 보임 |
+| well (4) | old | 1 | 8 m 에서 거의 같음, hf 0.057 < 0.084, 이끼 hue 80° (기준 90~115) |
+| stair_ruin (1) | old | 2 | 두 번 다 어두움 (M2 −10.8 / −11.4%), 디딤판 청록 이끼가 빠져 옛 판보다 덜 버려진 느낌. 걷는 면 평균 +1 cm·p95 1.4 cm |
+| bridge_ruin (1) | old | 1 | 블록마다 밝고 짙은 얼룩이 커져 대리석처럼 보임, 알베도 명도 −35%, 걷는 면 4.3% 가 5 cm 넘게 다름 |
+| crypt (1) | old | 1 | 평균 −14~−18%, 아래쪽 올리브 얼룩이 늘어짐 (큰 UV 섬 늘어남) |
+| watchtower_ruin (1) | old | 1 | 저폴리가 조각 전 형태라 메쉬가 같고 텍스처만 다시 구움 → 거의 같음, 조금 어두움 |
+| cathedral_ruin (1) | old | 2 | 8 m 에서 블록 줄눈은 옛 판보다 또렷하지만 블록 안이 가로로 늘어진 털 같은 붓질, 2 m 에서는 짙은 얼룩 띠 (텍셀 22 px/m). 1회차 평균 −10~−15% → 2회차 바탕색 1.24 로 −5~−12% (M2 −11.6%), 알베도 hf 0.214 → 0.136, steep 7.8% |
+| gate_great (1) | old | 1 | 깊이 +9.5%, Q5 −12.8% |
+
+**배운 것**
+1. kit_out 의 ruins(11-23 07:20~07:41)·landmarks(12:23~14:06)는 커밋(1d079b1 09:34, 18da915 15:22)보다 먼저, 커밋되지 않은 코드로 빌드됐다.
+   pillar_a·pillar_b·wall_ruin_a·well·watchtower·cathedral 은 커밋된 옛 함수가 같은 형태를 내지만, wall_ruin_b·arch_ruin·gate_great 는 돌무더기·떨어진 돌 자리가 다르다
+   (wall_ruin_b 는 조각 전 몸의 꼭대기부터 2.02 m vs kit_out 2.14 m). 이런 소품은 '옛 판 다듬기'의 핵심(같은 실루엣)이 성립하지 않는다 — 넓히기 전에 `pre_sculpt` 크기·섬 비교부터.
+2. 짙은 올리브 이끼(명도 ≤ 0.2)는 옛 판의 청록 이끼(명도 0.3~0.35)보다 어두워서 이끼 넓이를 지키면 평균이 떨어지고(계단·지하 묘소 −10% 넘음), 줄이면 고른 연보라가 된다.
+   바탕색 배율(pal_k)을 올려도 이끼를 같이 늘리면 평균이 그대로다 (pillar_b·stair 2회차). 기둥처럼 형태 이득이 큰 소품만 이 손해를 넘었다.
+3. 1.5 m 규칙대로 2048 로 올리면 텍셀이 옛 판의 2~4 배라 같은 칠의 화소 hf 가 떨어진다. 옛 판이 1024 였던 중간 크기 소품은 1024 가 hf·용량 모두 낫다 (pillar_b).
+4. 큰 랜드마크(smooth_uv_parts, 수십 px/m)는 복셀을 고와지게 해도 텍셀이 모자라 2 m 에서 이득이 없고, 칠만 어두워진다. 랜드마크는 이 방식으로 넓히지 않는다.
+
+**통합 (2단계 D, i3 에서 함)**: `assets_ruins.py` BUILDERS 의 함수만 바꿨다 — `("pillar_a", pillar_a_d)`, `("pillar_b", pillar_b_d)`, `("wall_ruin_a", wall_ruin_a_k10a)` (결정이 new 인 것만).
+저장소 Graveyard 의 세 소품 파일은 독립 검토(kr6)를 통과한 빌드(작업 보관 kit_v3d)와 바이트까지 같다. 통합 때 다시 빌드하지 않았다 (pillar_b 2회차 값 `RD['pillar_b']` 도 코드에 있다).
+나머지 9종(ruins 의 wall_ruin_b·arch_ruin·stair_ruin, landmarks 6종)은 옛 판 파일(kit_out)을 그대로 둔다 — BUILDERS 의 그 함수(v3, k7b)로 다시 빌드해 덮어쓰지 말 것 (2단계 C 에서 모두 old 판정).
+`build.py -- <출력> ruins all` 로 묶음 전체를 다시 빌드하면 셋은 새 판, 나머지는 v3 판이 나오므로 publish 전에 그 9종을 빼야 한다.
+
+| 넓힌 판 (저장소) | 이전 판 | 새 판 | 텍스처 | albedo / normal / fbx | 월드 개수 |
+| --- | --- | --- | --- | --- | --- |
+| pillar_a | 높이 3.965 m, 삼각형 7,592 | 3.902 m, 7,999 | 1024 → 2048 (가장 긴 변 3.9 m) | 1.14 / 6.07 / 0.60 MB | 241 |
+| pillar_b | 1.903 m, 8,151 | 1.849 m, 8,869 | 1024 (옛 판과 같게, 텍셀은 2 배) | 0.36 / 1.91 / 0.62 MB | 15 |
+| wall_ruin_a | 3.424 m, 14,949 | 3.380 m, 16,249 | 2048 | 1.30 / 6.41 / 1.49 MB | 42 |
+
+독립 검토(kr6) 렌더 평균 (옛 판 대비, G8 게임 8 m / M2 2 m / R3 뒤 그늘 3 m / Q5 높은 뒤 5 m): pillar_a −5.8 / −9.3 / −2.0 / −4.2%, wall_ruin_a −3.9 / −3.4 / −5.2 / −7.5%,
+pillar_b −7.0 / −5.6 / −8.1 / −7.0%. p90 은 모두 옛 판 +1.7% 이하. 이끼가 청록(명도 0.30~0.33)에서 짙은 올리브(0.17~0.18)로 바뀌어 채도가 조금 줄었다. 떠 있는 조각 0, 크기 ±3% 안, 걷는 면 p95 2 cm 안.
 
 ### 예전 방식 (v2, 아직 v3 로 바꾸지 않은 묶음)
 
@@ -440,7 +518,7 @@ UV 섬 안쪽 알베도 (sRGB): 평균 명도 0.357 → 0.317, p90 0.560 → 0.4
   가려진 면이면 보이지 않는다. 굽기 전에는 `diag_internal`(저폴리 속 면·원본까지 먼 면 넓이)로 불리언 실패를 잡는다. 두 스크립트는 작업 폴더에 있다 (보고서 경로).
 - 확인 렌더: `_game_<이름>.png`(3·8·40 m, 8 m 역광, 소품 광원 그림자 끔 = Unity 와 같게), 7종 한 줄 `_sheet2.png`, 1차·기존 소품·사람 막대와 크기 비교 `_scale2.png`.
 
-## clutter 묶음 — 땅 잡동사니 (지형 detail 메쉬 6종, k9) + 중간 키 땅 덮개 4종 (w8), `assets_clutter.py`
+## clutter 묶음 — 땅 잡동사니 (지형 detail 메쉬 6종, k9) + 중간 키 땅 덮개 4종 (w8, 월드에는 3종), `assets_clutter.py`
 
 눈높이(1.7 m)에서 앞 0~30 m 가 '풀만 깔린 둔덕'으로 보이는 것을 푼다. 큰 소품을 더 뿌리지 않고, 풀처럼 **지형이 인스턴싱으로 그리는 작은 메쉬**로
 풀 사이 땅을 깬다 (그리는 물체 예산을 쓰지 않는다). 모두 META `kind: "detail"` → Unity `NecroProps.BuildDetailRoot` 가 프리팹 뿌리에 LOD0 메쉬 하나만 두고
@@ -513,6 +591,12 @@ META 에 월드 생성기용 권장값을 더 적는다 (Unity 도구는 모르�
 
 ### 중간 키 땅 덮개 4종 (w8, 2단계 D) — 풀처럼 굽지 않는 Foliage 방식
 
+> **저장소에는 3종(tussock_tall·thistle·heath_mound)만 있다.** `bracken`(녹슨 고사리)은 검토 wr5 에서 2~8 m 연어빛 큰 깃잎(옻나무 가지처럼), 0~3 m 평평한 잎 카드로 읽히고
+> 게임 카메라 화면의 60% 를 가려(R3 (635.9, 1437.7) 211°) 2단계 D 통합(i3)에서 껐다. 빌드는 그대로 되지만 publish.py 가 옮기지 않고 (`OFF` 목록),
+> 월드 생성기도 `worldgen.COVER_KINDS_OFF = ("bracken",)` 로 manifest 에 있어도 건너뛴다 (Tools/WorldGen/README.md '덮개 군락').
+> 다시 켜려면 깃을 2~3 배 잘게·올리브 쪽 색으로 다시 만든 뒤 `COVER_KINDS_OFF` 와 publish.py 의 `OFF` 를 `()` 로 하고 월드를 다시 생성해 넣는다.
+> 엉겅퀴(thistle)는 게임 카메라 1~2 m 에서 꽃 머리가 각진 회녹색 컵(접힌 카드)처럼 보인다는 확인 렌더 기록이 있다 (플레이 테스트 G27). 거슬리면 같은 방법으로 끈다.
+
 왜: 20~60 m 들판이 눈높이 렌더에서 '풀·고사리가 고르게 깔린 매끈한 둔덕'이었다 (검토 wr3·fr2). 작은 잡동사니(키 0.1 m)는 풀에 묻힌다.
 키 0.5~1.3 m 의 덮개 식물을 월드 생성기가 10~40 m 덩이로 뚜렷하게 나눠 깔아(`worldgen.cover_plan`) 땅이 조각보로 읽히게 한다.
 같은 clutter 묶음이지만 **굽지 않는다** (foliage 묶음의 풀과 같은 방식): 정점을 직접 만들고 색 = 정점 색(선형) × 잎 아틀라스 칸, 정점 알파 = 바람 흔들림.
@@ -524,6 +608,11 @@ META 에 월드 생성기용 권장값을 더 적는다 (Unity 도구는 모르�
 blender -b --python-exit-code 1 -P build.py -- <출력> clutter tussock_tall,bracken,thistle,heath_mound preview
 ```
 (출력 폴더에 `foliage_atlas.png` 가 있어야 미리보기 재질이 아틀라스를 읽는다 — kit_out 의 것을 복사)
+
+> **publish 는 bracken 을 저절로 뺀다.** publish.py 의 `OFF = ("bracken",)` 목록에 있는 소품은 manifest·파일을 옮기지 않고 "끈 소품이라 옮기지 않음" 을 찍는다.
+> 그래서 위 명령처럼 bracken 을 함께 빌드해 publish 해도 '소품 프리팹' 요약은 87개 그대로다 (TESTING G1). 월드 생성기도 `COVER_KINDS_OFF` 로 건너뛴다.
+> 고사리를 다시 켜려면 publish.py 의 `OFF` 와 worldgen.py 의 `COVER_KINDS_OFF` 를 함께 `()` 로 바꾼다.
+> (2단계 D 통합(i3) 때는 이 장치가 없어서 작업 폴더 스크립트 `COVER_OFF=bracken` 가 이 일을 했다.)
 
 | 이름 | 무엇 | 크기 (키) | 삼각형 | 색 (선형 정점 색) |
 | --- | --- | --- | --- | --- |

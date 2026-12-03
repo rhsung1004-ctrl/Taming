@@ -8,11 +8,21 @@ dst = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(__file_
 dst = os.path.abspath(dst)
 os.makedirs(dst, exist_ok=True)
 
+# 빌드는 되지만 저장소에 넣지 않는 소품. 녹슨 고사리 덮개는 검토 wr5 에서 장난감처럼 보여 껐다
+# (월드 생성기 worldgen.COVER_KINDS_OFF 와 같은 목록으로 맞춘다. 다시 켜려면 두 곳에서 함께 지운다).
+OFF = ("bracken",)
+
 man = {}
+skipped = []
 for f in sorted(glob.glob(os.path.join(src, "manifest_*.json"))):
     for k, v in json.load(open(f)).items():
+        if k in OFF:
+            skipped.append(k)
+            continue
         if os.path.exists(os.path.join(src, k + ".fbx")):
             man[k] = v
+if skipped:
+    print("끈 소품이라 옮기지 않음:", ", ".join(sorted(set(skipped))))
 copied = removed = 0
 for name in man:
     for suf in (".fbx", "_albedo.jpg", "_normal.png"):

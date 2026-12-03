@@ -41,7 +41,7 @@ namespace Necro.EditorTools
         // 풀 밀도 배율. 풀 프로토타입이 useDensityScaling = true 라 모든 풀이 고르게 줄어든다
         // (품질 설정의 terrainDetailDensityScale 이 한 번 더 곱해진다). 1 = 생성기 밀도 그대로
         const float DetailDensity = 0.75f;
-        const int MaxDetails = 16;          // detail_0/1/2/3.png (RGBA × 4): 풀 6종 + 땅 잡동사니 6종 + 중간 키 땅 덮개 4종 (2단계 D)
+        const int MaxDetails = 16;          // detail_0/1/2/3.png (RGBA × 4): 풀 6종 + 땅 잡동사니 6종 + 중간 키 땅 덮개 최대 4종 (2단계 D 판은 3종: 고사리 끔)
         static readonly string[] FxTypes = { "mist", "wisps", "soulfire", "fireflies" };
         static readonly string Title = "1장 오픈월드 만들기";
 
@@ -360,7 +360,7 @@ namespace Necro.EditorTools
             if (w.details.Count > 0) w.detail0 = LoadPng("detail_0.png", w.detailRes, errors);
             if (w.details.Count > 4) w.detail1 = LoadPng("detail_1.png", w.detailRes, errors);
             if (w.details.Count > 8) w.detail2 = LoadPng("detail_2.png", w.detailRes, errors);   // 땅 잡동사니
-            if (w.details.Count > 12) w.detail3 = LoadPng("detail_3.png", w.detailRes, errors);  // 중간 키 땅 덮개 (짚·고사리·엉겅퀴·히스)
+            if (w.details.Count > 12) w.detail3 = LoadPng("detail_3.png", w.detailRes, errors);  // 중간 키 땅 덮개 (2단계 D 판: R 짚·G 엉겅퀴·B 히스, A 빔 — 고사리 끔)
 
             ReadTrees(w, errors);
             ReadObjects(w, errors, warnings);

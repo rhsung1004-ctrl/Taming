@@ -2459,10 +2459,16 @@ def stair_ruin_v2():
 # 소품별 refine_v2 레시피 (kit.RA 를 덮어쓴다). finish 는 k7b 의 같은 소품 finish3 값 (크기 'auto' = 1.5 m 규칙)
 RD = {
     'pillar_a': dict(finish=dict(size='auto', cage=0.008, cage_reach=0.08, uv_margin=0.002), band_z=(0.0, 0.6)),
-    'pillar_b': dict(finish=dict(size='auto', cage=0.008, cage_reach=0.08, uv_margin=0.002), band_z=(0.0, 0.6)),
+    # pillar_b 2회차: 1회차(2048)는 알베도 hf 0.056 < 옛 0.070, 렌더 평균 −5~−9%, 이끼 빠져 고른 연보라 → 옛 판처럼 1024 (텍셀은 그래도 옛 판 2배),
+    #   바탕색 1.11 → 1.16, 이끼 × 0.85 → 1.0, grit 0.45 → 0.55
+    #   결과: hf 0.099, 평균 −6~−8% → new
+    'pillar_b': dict(finish=dict(size=1024, cage=0.008, cage_reach=0.08, uv_margin=0.002), band_z=(0.0, 0.6), pal_k=1.16, moss_mul=1.0,
+                     grit=0.55),
     'wall_ruin_b': dict(slope=0.012),
     'arch_ruin': dict(slope=0.012),
-    'stair_ruin': dict(),
+    # stair_ruin 2회차: 1회차는 렌더 평균 −7~−11% (M2 −10.8%), 디딤판 이끼가 짙은 올리브라 안 보여 옛 판보다 깨끗 → 바탕색 1.11 → 1.19, 이끼 × 1.0
+    #   결과: 평균 −5~−11% (M2 −11.4%), 이끼는 여전히 안 보임 → old 유지
+    'stair_ruin': dict(pal_k=1.19, moss_mul=1.0),
 }
 
 def pillar_a_d():
@@ -2486,10 +2492,12 @@ def stair_ruin_d():
     return refine_v2(globals(), stair_ruin_v2, dict(RA, **RD['stair_ruin']))
 
 
+# 2단계 D 통합 (k11·kr6 결정 new): pillar_a·pillar_b 는 방식 A (<이름>_d), wall_ruin_a 는 시범 승자 wall_ruin_a_k10a.
+# 나머지는 저장소 Graveyard 의 이전 판(kit_out)이 최종이다 — 이 목록의 그 함수로 다시 빌드해 덮어쓰지 않는다 (README '2단계 D 형태 재설계')
 BUILDERS = [
-    ("pillar_a", pillar_a),
-    ("pillar_b", pillar_b),
-    ("wall_ruin_a", wall_ruin_a),
+    ("pillar_a", pillar_a_d),
+    ("pillar_b", pillar_b_d),
+    ("wall_ruin_a", wall_ruin_a_k10a),
     ("wall_ruin_b", wall_ruin_b),
     ("arch_ruin", arch_ruin),
     ("stair_ruin", stair_ruin),

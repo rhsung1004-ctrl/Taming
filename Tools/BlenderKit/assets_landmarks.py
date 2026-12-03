@@ -5077,8 +5077,10 @@ RD = {
                         stain_zmax=None),
     'crypt': dict(finish=dict(cage=0.012, cage_reach=0.12, uv_margin=0.001), smooth_uv=smooth_uv_parts, band=0.0, stain_zmax=2.7),
     'watchtower_ruin': dict(finish=dict(cage=0.012, cage_reach=0.15, uv_margin=0.001), band=0.0, stain_zmax=2.7),
+    # cathedral_ruin 2회차: 1회차는 8 m 에서 줄눈이 옛 판보다 또렷했지만 렌더 평균 −10~−15% (줄눈 금 그물이 짙다) → 바탕색 1.11 → 1.24
+    #   결과: 평균 −5~−12% (M2 −11.6%), 2 m 에서 블록 안 늘어진 붓질 얼룩 → old 유지 (README '2단계 D 형태 재설계')
     'cathedral_ruin': dict(finish=dict(cage=0.02, cage_reach=0.35, uv_margin=0.001), smooth_uv=smooth_uv_parts, band=0.0, stain_zmax=5.0,
-                           slope=0.008),
+                           slope=0.008, pal_k=1.24),
     'gate_great': dict(finish=dict(cage=0.015, cage_reach=0.22, uv_margin=0.001), smooth_uv=smooth_uv_parts, band=0.0, stain_zmax=3.6),
 }
 
