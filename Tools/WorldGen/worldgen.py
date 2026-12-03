@@ -5,7 +5,7 @@
 #   <출력>/Data~/world.json, height.r16, splat_0/1.png, detail_0/1/2.png (2 = 땅 잡동사니), trees.json, objects.json, cliffs.bin (산 벽 덮개, cliffskin.py)
 #   <출력>/Terrain/ground_*  (groundtex.py 가 만든다. 없으면 여기서 부른다)
 #   <출력>/map.png, <출력>/_overview.png, <출력>/_scenes.json (확인용, Unity 로 가져가지 않아도 됨)
-import sys, os, json, math, time, glob, collections
+import sys, os, json, math, time, glob, collections, zlib
 import numpy as np
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -124,9 +124,9 @@ CLUTTER_TREE = ("dead_tree", "tree_giant", "stump", "log_fallen", "roots")
 # 땅이 '짚 금빛 / 녹슨 고사리 / 엉겅퀴 / 보라 히스 / 낮은 풀' 조각보로 읽히게 한다. 칸 밑 지형 칠도 종류마다 바꾼다 (COVER_PAINT).
 # 덮개 칸 안 풀(grass_a·b·fern)은 COVER_GRASS 만큼 걷는다 (덮개가 풀을 대신한다. 화면 삼각형은 풀 400~650 → 덮개 150~300 이라 준다).
 # 지형 detail 인스턴싱이라 그리는 물체 예산을 쓰지 않는다. manifest 에 있는 것만 CLUTTER 뒤에 붙는다 (detail_3.png)
-COVER = [  # 이름, 칸(1 m²)당 최대 개수, 크기, 최대 기울기(도)
-    ("tussock_tall", 1.0, 0.85, 1.25, 32), ("bracken", 0.9, 0.85, 1.25, 34), ("thistle", 0.7, 0.85, 1.2, 30),
-    ("heath_mound", 0.75, 0.8, 1.3, 30)]
+COVER = [  # 이름, 칸(1 m²)당 최대 개수 (w9: × 1.5 = COVER_PEAK, 밀도 지도는 그만큼 나눈다), 크기, 최대 기울기(도)
+    ("tussock_tall", 1.5, 0.85, 1.25, 32), ("bracken", 1.35, 0.65, 1.15, 34), ("thistle", 1.05, 0.85, 1.2, 30),
+    ("heath_mound", 1.12, 0.8, 1.3, 30)]
 COVER_SEED = 7301
 COVER_CELL = 24.0            # 덩이(보로노이 칸) 씨앗 격자 (m). 칸 지름 약 10~40 m
 COVER_WARP = 6.0             # 칸 경계를 뒤트는 세기 (m, 15 m 무늬): 곧은 다각형이 아니라 들쭉날쭉한 덩이
@@ -135,6 +135,22 @@ COVER_EMPTY = 0.9            # 빈 칸(낮은 풀밭) 무게. 덮개 넷의 무�
 COVER_GRASS = 0.7            # 덮개 칸 안 풀(grass_a·grass_b·fern_a) 걷는 비율 (weeds·grass_dead 는 반)
 COVER_MIX = 0.12             # 덮개 칸 안에 섞이는 이웃 덮개 비율 (한 가지로만 채우면 인공 화단처럼 보인다)
 COVER_PAINT = 0.55           # 덮개 칸 밑 지형 칠 세기 (짚 = 흙, 고사리 = 낙엽, 엉겅퀴 = 흙·재, 히스 = 이끼·진흙)
+# w9 (검토 wr4 2번): 24 m 칸에 종류를 무작위로 고르니 월드 크기에서 같은 크기 색종이를 고르게 뿌린 모자이크였고(지형과 상관없음), 칸 안 포기가
+# 고르게 퍼져 비탈에서 점박이 원반·같은 모양 복제 밭으로 읽혔다. 두 단계로 바꾼다:
+#   1) 군락 (60~150 m): 지형이 정한다 — 짚 = 평평한 골·물가·마른 풀밭, 고사리 = 기울기 8~25° 비탈·숲 가장자리, 히스 = 볼록한 마루·메마른 곳,
+#      엉겅퀴 = 폐허·무덤·길 30 m 안, 빈 풀밭. 점수 + 110 m 무늬 흔들림의 가장 큰 것. 군락 경계는 COVER_BLEND 로 4~8 m 섞임 띠 (밀도도 준다)
+#   2) 덩이 (8~25 m): 군락 안 16 m 무늬 덩이. 덩이 안은 군락 종류 80% + 다음 점수 종류 20%, 포기는 4.5 m 무늬로 몰린다 (가운데 × COVER_PEAK, 가장자리 × 0.3)
+COVER_COMM = 110.0           # 군락 흔들림 무늬 (m)
+COVER_COMM_NOISE = 0.45      # 군락 점수 흔들림 세기 (지형 점수 0~2 와 견준다)
+COVER_CLUMP = 18.0           # 덩이 씨앗 격자 (m): 칸마다 덩이 하나 (cover_clumps) → 지름 8~28 m 의 들쭉날쭉한 덩이
+COVER_CLUMP_R = (5.0, 16.0)  # 덩이 반지름 (m, 작은 것이 많게). 군락 안 덩이 넓이 약 40% (fbm 문턱으로는 이어진 그물·레이스 무늬가 됐다)
+COVER_SPARSE = 0.28          # 덩이 사이 성긴 포기 (같은 군락 종류, 덩이 가운데 밀도의 비율): 덩이 밖이 맨 풀밭으로 끊기지 않게
+COVER_SHARE = (0.12, 0.36, 0.22, 0.1, 0.2)   # 군락 몫 (걸을 들판): 빈 풀밭, 짚, 고사리, 엉겅퀴, 히스. 지형 점수에 종류마다 더할 값을 맞춰 이 몫이 되게 한다
+COVER_BLEND = 3                # 군락 경계 섞임 (상자 흐림 반지름 m, 세 번 → 약 6 m 띠)
+COVER_PEAK = 1.5             # 포기 몰림 가운데 배율 (detail 최대 개수에 곱해 두고 밀도 지도는 이만큼 나눈다)
+COVER_SECOND = 0.2           # 덩이 안 둘째 종류 몫
+COVER_GRASS_BY = {"tussock_tall": 0.7, "bracken": 0.7, "thistle": 0.25, "heath_mound": 0.22}   # 덮개 덩이 안 풀 걷는 비율 (히스·엉겅퀴는 포기 사이가 맨땅이었다)
+COVER_GROVE = 0.8            # 나무 무리 바닥 고사리 덩이 세기 (검토 wr4 N7: 무리 바닥이 낙엽 맨땅)
 
 
 def detail_list(meta):
@@ -1047,6 +1063,11 @@ class Placer:
         self.pad_reject = 0     # 평탄화로도 묻힘·기울기를 맞추지 못해 놓지 않은 큰 소품 수
         self.pad_reject_by = collections.Counter()
         self.tf_undo = 0        # 걸을 수 있는 기울기를 넘겨 되돌린 지형 고치기 수
+        self.hashed = False     # w9: True 면 put 의 크기·방향·기울임을 자리 씨앗(_hr)으로 정한다 (부른 쪽 난수 흐름을 쓰지 않는다)
+
+    def _hr(self, a, x, z):
+        """w9: 자리·이름 씨앗 난수 (put 의 크기·방향·기울임). 놓이든 안 놓이든 부른 쪽 난수 흐름이 그대로라 뒤 배치가 섞이지 않는다"""
+        return np.random.default_rng([PUT_SEED, zlib.crc32(a.encode()), int(round(x * 8)) + 65536, int(round(z * 8)) + 65536])
 
     def spec(self, a):
         """소품 META: manifest 에 있으면 그것, 없으면 NEW_PROPS 의 예상값 (장면 배치의 간격·광원 판단에 쓴다)"""
@@ -1075,7 +1096,7 @@ class Placer:
             self.missing.add(b)
             return False
         if s is None:
-            s2 = None if k is None else k * self.rng.uniform(0.95, 1.05)
+            s2 = None if k is None else k * (self._hr(a, x, z) if self.hashed else self.rng).uniform(0.95, 1.05)
         else:
             s2 = (k if k is not None else 1.0) * s
         n0 = len(self.objects)
@@ -1272,7 +1293,7 @@ class Placer:
                                      align_max=align_max, pad=pad, bury_max=bury_max, bury_reject=bury_reject)
             self.missing.add(a)
             return False
-        rng = self.rng
+        rng = self._hr(a, x, z) if self.hashed else self.rng
         if s is None:
             lo, hi = m.get("scale", [1, 1])
             s = rng.uniform(lo, hi)
@@ -1379,6 +1400,20 @@ class Placer:
         else:
             self.stamps.append((x, z, fp * 0.8, "clear"))
         self.count[a] = self.count.get(a, 0) + 1
+
+    def scatter_grid(self, a, n, weight, cell, seed, tries=8, **kw):
+        """w9: scatter 의 위치 격자판. 무게 지도(2049) 를 grid_order 로 칸마다 자리 하나·무게 비례 순서로 늘어놓고 앞에서부터
+        n 개가 놓일 때까지 (n × tries 후보까지) 시도한다. 한 자리가 놓이고 말고는 그 둘레만 바꾼다 (난수 흐름이 없다)"""
+        if n <= 0:
+            return 0
+        xs, zs, _, _ = grid_order(weight, cell, seed)
+        got = 0
+        for k in range(min(len(xs), int(n * tries))):
+            if got >= n:
+                break
+            if self.put(a, float(xs[k]), float(zs[k]), **kw):
+                got += 1
+        return got
 
     def scatter(self, a, n, area, tries=8, **kw):
         """area(rng) → (x, z) 또는 None 을 n 번 시도해 놓는다"""
@@ -2052,32 +2087,33 @@ def lay_forest(W, P, center, R, density, seed, clearings=()):
                 got.append(p)
                 break
     # 나무는 덤불숲에 몰리고 빈터에는 드물게, 덤불·쓰러진 나무는 덤불숲에 빽빽하게
-    area_t = in_mask(W, m * (0.12 + 0.55 * (1 - glade) + 0.9 * thick))
-    area_b = in_mask(W, m * (0.04 + thick) * (1 - glade))
-    area_g = in_mask(W, m * glade)
+    # w9: 흩뿌림은 위치 격자 (scatter_grid, 칸 1.5 m 자리 씨앗) + put 자리 씨앗 (한 그루가 놓이고 말고가 숲 전체를 섞지 않게)
+    main_rng = P.rng
+    P.rng = rng = np.random.default_rng([FOREST_GRID_SEED, seed])
+    P.hashed = True
+    wt_ = (m * (0.12 + 0.55 * (1 - glade) + 0.9 * thick)).astype(np.float32)
+    wb_ = (m * (0.04 + thick) * (1 - glade)).astype(np.float32)
+    wg_ = (m * glade).astype(np.float32)
+    area_t = in_mask(W, wt_)
+    area_g = in_mask(W, wg_)
     area_tot = float(m.sum())
     nt = int(area_tot * density)
-    for nm_, fr_ in (("dead_tree_a", 0.34), ("dead_tree_c", 0.22), ("dead_tree_b", 0.22)):
+    gs = FOREST_GRID_SEED * 1000 + (seed % 97) * 20
+    for k_, (nm_, fr_) in enumerate((("dead_tree_a", 0.34), ("dead_tree_c", 0.22), ("dead_tree_b", 0.22))):
         want = int(nt * fr_ * 1.05 * DEAD_TREE_CUT)
-        got_ = P.scatter(nm_, want, area_t)
-        if got_ < want:                       # v3: 잔굴곡(둔덕·턱) 위에서 뿌리가 뜨는 자리가 늘어 모자라면 더 시도 (숲 밀도 유지)
-            P.scatter(nm_, want - got_, area_t, tries=24)
-    P.scatter("bramble", int(nt * 0.75), area_b)
-    P.scatter("bush_dead", int(nt * 0.55), area_b)
-    P.scatter("log_fallen", int(nt * 0.13), area_b, ground="box")
-    P.scatter("roots", int(nt * 0.06), area_b)
-    P.scatter("rock_a", int(nt * 0.06), area_t)
-    P.scatter("rock_c", int(nt * 0.07), area_t)
-    P.scatter("stump", int(nt * 0.07), area_t)
-    P.scatter("mushroom_glow", int(nt * 0.04), area_g)
-    P.scatter("mushroom_toxic", int(nt * 0.02), area_t)
-    P.scatter("flower_lily", int(nt * 0.05), area_g)
+        P.scatter_grid(nm_, want, wt_, 1.5, gs + k_, tries=24)     # (v3: 잔굴곡 위 뿌리 뜨는 자리가 많아 넉넉히 시도 — 숲 밀도 유지)
+    for k_, (nm_, fr_, w_, kw_) in enumerate((("bramble", 0.75, wb_, {}), ("bush_dead", 0.55, wb_, {}), ("log_fallen", 0.13, wb_, {"ground": "box"}),
+                                              ("roots", 0.06, wb_, {}), ("rock_a", 0.06, wt_, {}), ("rock_c", 0.07, wt_, {}), ("stump", 0.07, wt_, {}),
+                                              ("mushroom_glow", 0.04, wg_, {}), ("mushroom_toxic", 0.02, wt_, {}), ("flower_lily", 0.05, wg_, {}))):
+        P.scatter_grid(nm_, int(nt * fr_), w_, 1.5, gs + 3 + k_, **kw_)
+    P.hashed = False
     for i in range(int(area_tot / 9000)):
         p = area_g(rng) or area_t(rng)
         W.fx.append({"type": "fireflies", "p": [float(p[0]), P.height(*p) + 1.5, float(p[1])], "r": 26})
     for i in range(int(area_tot / 16000)):
         p = area_t(rng)
         W.fx.append({"type": "mist", "p": [float(p[0]), P.height(*p) + 0.5, float(p[1])], "r": 30})
+    P.rng = main_rng
     log("숲", center, "나무 목표", nt, "빈터 장면", len(got))
 
 
@@ -2152,26 +2188,32 @@ def lay_mountain_foot(W, P):
        (Unity 지형은 가파른 면에서 텍스처가 늘어나므로 가장 눈에 띄는 벽 밑동을 메쉬 바위로 가린다)
     2) 그 앞 너덜: 굴러떨어진 큰 돌(반쯤 묻힘)과 작은 돌. 골 어귀(너덜 부채꼴)에는 더 많이
     3) 발치 너덜 띠: 비탈이 평지와 만나는 곳의 작은 돌"""
-    rng = P.rng
+    main_rng = P.rng
+    P.hashed = True
     dd = W.dd
     W.foot_items = []
     gate_far = (np.hypot(W.X - GATE[0], W.Z - GATE[1]) > 95).astype(np.float32)
     foot = ((dd > -3.0) & (dd < 2.5)).astype(np.float32) * gate_far
-    pick = in_mask(W, foot)
+    # w9: 2단계 C 판 벼랑 밑동 무리 자리(고정점, 큰 바위 종류 그대로)를 먼저, 그다음 위치 격자 후보 (칸 3 m). 무리마다 자리 씨앗
+    xs_, zs_, _, _ = grid_order(foot, 3.0, FOOT_SEED)
+    seq = [(float(a_["p"][0]), float(a_["p"][1]), a_.get("main")) for a_ in anchors("foot_rocks")] + \
+          [(float(a), float(b), None) for a, b in zip(xs_, zs_)]
     centers, nb = [], collections.Counter()
-    for _ in range(MFOOT_CLUSTERS * 40):
+    mains = [("cliff_a", 1.25, 1.95), ("cliff_c", 1.15, 1.75), ("cliff_a", 1.1, 1.6), ("cliff_b", 0.75, 1.1)]
+    for (x, z, fixed) in seq:
         if len(centers) >= MFOOT_CLUSTERS:
             break
-        p = pick(rng)
-        if p is None:
-            break
-        x, z = p
+        if sample(foot, x, z) < 0.5:
+            continue
         if any((x - a) ** 2 + (z - b) ** 2 < MFOOT_GAP ** 2 for a, b in centers):
             continue
         if sample(W.road_dist, x, z) < sample(W.road_hw, x, z) + 8 or P.under_water(x, z, 0.5):
             continue
+        P.rng = rng = pos_rng(FOOT_SEED, x, z)
         (ix, iz), (tx, tz), yin = foot_frame(W, x, z)
-        nm, lo, hi = [("cliff_a", 1.25, 1.95), ("cliff_c", 1.15, 1.75), ("cliff_a", 1.1, 1.6), ("cliff_b", 0.75, 1.1)][int(rng.choice(4, p=[0.35, 0.35, 0.15, 0.15]))]
+        nm, lo, hi = mains[int(rng.choice(4, p=[0.35, 0.35, 0.15, 0.15]))]
+        if fixed:
+            nm, lo, hi = next((m_ for m_ in mains if m_[0] == fixed), (nm, lo, hi))
         sc_ = rng.uniform(lo, hi)
         hgt = (P.meta.get(nm, {}).get("_size") or [1, 1, 8])[2] * sc_
         # w5: 벽 쪽으로 밀지 않고 발치 선에서 안쪽으로 조금 (앞쪽 드러난 아래가 발치 땅에 앉고, 뒤쪽은 벽에 묻힌다. 벽 쪽으로 밀면 벽면 위에 앉아 떠 보였다)
@@ -2223,12 +2265,14 @@ def lay_mountain_foot(W, P):
     # 3) 발치 너덜 띠: 비탈이 평지와 만나는 발치 (완만한 곳이라 지형 나무 바위도 땅에 붙는다)
     st = (W.slope > 0.45).astype(np.float32) * (W.mount < 0.75)
     scree = (box_blur(st, 2) > 0.02) * (W.slope < 0.4) * (W.mount < 0.75) * (np.hypot(W.X - GATE[0], W.Z - GATE[1]) > 30) * (W.dd < 3.0)  # 벽 위 층진 턱(평평한 곳)에는 두지 않는다
-    a3 = in_mask(W, scree.astype(np.float32))
-    n1 = P.scatter("rock_a", 110, a3, slope=0.4)
-    n2 = P.scatter("rock_c", 150, a3, slope=0.4)
-    a4 = in_mask(W, (W.apron * (W.slope < 0.55) * (np.hypot(W.X - GATE[0], W.Z - GATE[1]) > 60)).astype(np.float32))
-    n1 += P.scatter("rock_a", MFOOT_APRON_ROCKS[0], a4, slope=0.55)
-    n2 += P.scatter("rock_c", MFOOT_APRON_ROCKS[1], a4, slope=0.55)
+    a3 = scree.astype(np.float32)
+    n1 = P.scatter_grid("rock_a", 110, a3, 1.5, FOOT_SEED + 1, slope=0.4)
+    n2 = P.scatter_grid("rock_c", 150, a3, 1.5, FOOT_SEED + 2, slope=0.4)
+    a4 = (W.apron * (W.slope < 0.55) * (np.hypot(W.X - GATE[0], W.Z - GATE[1]) > 60)).astype(np.float32)
+    n1 += P.scatter_grid("rock_a", MFOOT_APRON_ROCKS[0], a4, 1.5, FOOT_SEED + 3, slope=0.55)
+    n2 += P.scatter_grid("rock_c", MFOOT_APRON_ROCKS[1], a4, 1.5, FOOT_SEED + 4, slope=0.55)
+    P.hashed = False
+    P.rng = main_rng
     log("산기슭: 벼랑 밑동 바위 무리 %d (%s), 발치 너덜 띠 돌 %d" % (len(centers), dict(nb), n1 + n2))
 
 
@@ -2877,7 +2921,8 @@ def lay_foot_scenes(W, P):
         picks[kind] = in_mask(W, w)
     for kind in order:
         R, (d0, d1), n = FOOT_SCENES[kind]
-        for _ in range(600):                 # w8: 160 → 600 (지형이 조금만 바뀌어도 23 → 20 곳으로 줄었다. 목표 수를 채울 때까지 더 찾는다)
+        for _ in range(160):                 # w9: 600 → 160 되돌림 (w8 의 600 이 산기슭 장면 11곳의 자리·내용을 2단계 C 판과 다르게 바꿨다 —
+                                             #     검토 wr4 W5 벽 밑 폐허·촛불, N5 벼랑 사당. 160 이면 그 판 23곳과 바이트까지 같다)
             p = picks[kind](rng)
             if p is None:
                 break
@@ -3571,7 +3616,9 @@ def scene_zones(W):
 def lay_fields(W, P):
     """넓은 들판의 흩뿌림 소품 (고목·덤불·바위·꽃·해골), 길가 등불.
     v2: 외딴 무덤 무리·폐허 무더기는 작은 장면(lay_vignettes)이 맡는다. 들판이 좁아져(약 0.55 배) 채움 개수도 줄였다"""
-    rng = P.rng
+    main_rng = P.rng
+    P.rng = rng = np.random.default_rng(FIELD_SEED)      # w9: 들판 흩뿌림 씨앗 (격자 후보 + put 자리 씨앗)
+    P.hashed = True
     open_ = (W.mount < 0.15).astype(np.float32) * (W.slope < 0.45)
     # 채움 소품은 뭉쳐서 놓는다 (덤불숲과 빈터가 번갈아 온다. 고르게 흩으면 소금·후추처럼 단조롭다)
     # v3 채움: 외톨이로 고르게 흩어지는 것을 줄였다 (FIELD_SCATTER). 나무·덤불은 나무 무리·산울타리(lay_fill)가 맡는다.
@@ -3585,12 +3632,13 @@ def lay_fields(W, P):
         pm[rs, cs] = np.maximum(pm[rs, cs], (d <= R).astype(np.float32))
     tot = float(wf.sum())
     fin = float((wf * pm).sum()) / tot if tot > 0 else 0.0
-    af_in, af_out = in_mask(W, wf * pm), in_mask(W, wf * (1 - pm))
+    wf_in, wf_out = (wf * pm).astype(np.float32), (wf * (1 - pm)).astype(np.float32)
     k, k2, kt = FIELD_SCATTER, min(1.0, FIELD_SCATTER * 1.6), FIELD_TREES
 
     def sc2(a, n, kk, **kw):
-        P.scatter(a, int(round(n * fin)), af_in, **kw)
-        P.scatter(a, int(n * (1 - fin) * kk), af_out, **kw)
+        sd = FIELD_SEED * 100 + zlib.crc32(a.encode()) % 997 * 2
+        P.scatter_grid(a, int(round(n * fin)), wf_in, 2.0, sd, **kw)
+        P.scatter_grid(a, int(n * (1 - fin) * kk), wf_out, 2.0, sd + 1, **kw)
     sc2("dead_tree_a", 130 * DEAD_TREE_CUT, kt)
     sc2("dead_tree_b", 100 * DEAD_TREE_CUT, kt)
     sc2("dead_tree_c", 70 * DEAD_TREE_CUT, kt)
@@ -3611,7 +3659,17 @@ def lay_fields(W, P):
     sc = np.array([s_["p"] for s_ in W.scenes]) if W.scenes else np.zeros((0, 2))
     pois = [(p if p else W.bridge_p, r) for (_, _, p, r) in POIS if r < 100]      # 작은 장소 (큰 늪·숲·묘지 안 긴 길은 등불을 둔다)
     n_l = 0
-    for c, hw in W.road_curves:
+    # w9: 2단계 C 판 길가 등불 자리 (고정점) 를 먼저 — 길가 등불은 140 m 밖에서 보이는 등대 빛이라 자리가 바뀌면 판정 자리의 빛이 사라졌다
+    lan = []
+    for a_ in anchors("lanterns"):
+        x, z = float(a_["p"][0]), float(a_["p"][1])
+        if sample(W.road_dist, x, z) - sample(W.road_hw, x, z) > 3.0:
+            continue
+        if P.put("lantern", x, z, yaw=float(a_["yaw"]), s=float(a_.get("s", 1.0))):
+            lan.append((x, z))
+            n_l += 1
+    for ri, (c, hw) in enumerate(W.road_curves):
+        P.rng = rng = np.random.default_rng([FIELD_SEED, 50, ri])
         seg = np.linalg.norm(np.diff(c, axis=0), axis=1)
         s = np.concatenate([[0], np.cumsum(seg)])
         nxt = rng.uniform(25, 60)
@@ -3623,13 +3681,16 @@ def lay_fields(W, P):
             d /= np.linalg.norm(d)
             x, z = c[i] + np.array([d[1], -d[0]]) * side * (hw + 1.4)
             if len(sc) and np.min((sc[:, 0] - x) ** 2 + (sc[:, 1] - z) ** 2) < 45 ** 2 or \
-                    any((x - px) ** 2 + (z - pz) ** 2 < (pr + 15) ** 2 for (px, pz), pr in pois):
+                    any((x - px) ** 2 + (z - pz) ** 2 < (pr + 15) ** 2 for (px, pz), pr in pois) or \
+                    any((x - px) ** 2 + (z - pz) ** 2 < 65 ** 2 for (px, pz) in lan):
                 nxt = s[i] + 20
                 continue
             if P.put("lantern", x, z, yaw=yaw_to(-d[1] * side, d[0] * side)):
                 side = -side
                 n_l += 1
             nxt = s[i] + rng.uniform(70, 110)
+    P.hashed = False
+    P.rng = main_rng
     log("길가 등불", n_l)
     # v3 채움: 길가 울타리 조각(무작위)은 lay_fill 의 길가 경계(이어짐·끊김·문 자리)로 바꿨다
 
@@ -3901,6 +3962,78 @@ def grid_candidates(weight, cell, seed, lo=1e-4):
     return out
 
 
+# w9 (검토 wr4 1번): 위 grid_candidates 만으로는 rock_b 크기 3% 바꿈에 소품 60%·나무 무리 0/60·선돌 0/56 만 남았다.
+#   (1) 나머지 하위 체계(나무 무리·노두·움막 터·둔덕·선돌·선돌 줄·깃발·수정·숲·산기슭·들판 흩뿌림)도 위치 격자 후보 + 자리 씨앗으로,
+#   (2) Placer.put 의 크기·방향을 자리 씨앗으로 (P.hashed: 한 소품이 놓이고 말고가 뒤 난수 흐름을 바꾸지 않게),
+#   (3) 줄·길·도랑·장면 둘레는 하나마다 씨앗, (4) 마루 실루엣 종류 상한(다른 자리 결과에 따라 종류가 바뀌던 것) 없앰,
+#   (5) 2단계 C 판(world_final)의 무리 자리를 고정점(anchors_c.json)으로 먼저 시도 (그 판에서 좋던 빛·선돌·고목 무리 자리를 잃지 않게)
+PUT_SEED = 7501
+FOREST_GRID_SEED = 7502
+FOOT_SEED = 7503
+FIELD_SEED = 7504
+FX_SEED = 7506
+ANCHOR_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "anchors_c.json")
+_ANCHORS = None
+
+
+def anchors(kind):
+    """고정점: kind = 채움 항목 종류 (grove, stone, cl_rocks …, 'cl_*' 처럼 앞부분), 'pins', 'lanterns'. 파일이 없으면 빈 목록"""
+    global _ANCHORS
+    if _ANCHORS is None:
+        _ANCHORS = json.load(open(ANCHOR_FILE)) if os.path.exists(ANCHOR_FILE) else {"fill": []}
+    if kind in ("pins", "lanterns"):
+        return list(_ANCHORS.get(kind, []))
+    return [it for it in _ANCHORS.get("fill", []) if it["t"] == kind or (kind.endswith("*") and it["t"].startswith(kind[:-1]))]
+
+
+def _mix64(a):
+    with np.errstate(over="ignore"):
+        a = a + np.uint64(0x9E3779B97F4A7C15)
+        a = (a ^ (a >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
+        a = (a ^ (a >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
+        return a ^ (a >> np.uint64(31))
+
+
+def hash_u(seed, i, j, k):
+    """칸 (i, j) (정수 배열) 의 k 번째 고른 수 [0, 1). 씨앗마다 다르다 (배열 전체를 한 번에)"""
+    off = np.uint64(1 << 20)
+    with np.errstate(over="ignore"):
+        b = _mix64(np.full(np.shape(i), seed, np.uint64))
+        b = _mix64(b ^ (np.asarray(i, np.int64).astype(np.uint64) + off))
+        b = _mix64(b ^ ((np.asarray(j, np.int64).astype(np.uint64) + off) << np.uint64(1)))
+        b = _mix64(b + np.uint64(k + 1))
+    return (b >> np.uint64(11)).astype(np.float64) * (1.0 / 9007199254740992.0)
+
+
+def grid_order(weight, cell, seed, lo=1e-4):
+    """w9: grid_candidates 의 벡터판. 무게 지도(2049 격자)가 lo 넘는 곳의 테두리 상자 안 칸(cell m)마다 해시로 자리 하나와
+    가중 순서 키 log(u)/w (무게 비례 무작위 순서). (xs, zs, is, js) 를 키 큰 순으로. 칸 번호는 월드 원점 기준이라 상자가 달라져도 칸 자리는 그대로"""
+    nz = np.nonzero(weight > lo)
+    if len(nz[0]) == 0:
+        e = np.zeros(0)
+        return e, e, e.astype(np.int64), e.astype(np.int64)
+    x0, x1, z0, z1 = int(nz[1].min()), int(nz[1].max()) + 1, int(nz[0].min()), int(nz[0].max()) + 1
+    I = np.arange(int(x0 // cell), int(x1 // cell) + 1)
+    J = np.arange(int(z0 // cell), int(z1 // cell) + 1)
+    ii, jj = np.meshgrid(I, J)
+    ii, jj = ii.ravel(), jj.ravel()
+    x = (ii + hash_u(seed, ii, jj, 0)) * cell
+    z = (jj + hash_u(seed, ii, jj, 1)) * cell
+    m = (x >= 0) & (x < RES - 1) & (z >= 0) & (z < RES - 1)
+    ii, jj, x, z = ii[m], jj[m], x[m], z[m]
+    w = weight[z.astype(np.int64), x.astype(np.int64)].astype(np.float64)
+    m = w > lo
+    ii, jj, x, z, w = ii[m], jj[m], x[m], z[m], w[m]
+    key = np.log(np.maximum(hash_u(seed, ii, jj, 2), 1e-300)) / w
+    o = np.argsort(-key, kind="stable")
+    return x[o], z[o], ii[o], jj[o]
+
+
+def pos_rng(seed, x, z, k=0):
+    """자리 씨앗 난수 (무리·장면 하나의 내용)"""
+    return np.random.default_rng([seed, int(round(x * 4)) + 8192, int(round(z * 4)) + 8192, k])
+
+
 # w8 (검토 wr3 6번): v2 에 있다가 사라진 눈높이 랜드마크를 v2 자리에 되살린다 (v2 world objects·trees 에서 찾은 자리. 검토 자리 → 보이는 것)
 #   N3 (586, 916 → 북) 7 m 앞 큰 뼈 엄니, N2 (822, 1534 → 북서) 20 m 앞 뼈 엄니 셋, N4 (750, 688 → 남동) 마루 위 바위 기둥 '탑',
 #   V7b (376, 635 → 북북동) 비탈 위 바위 기둥 둘, R3 (636, 1438 → 남서) 26 m 앞 영혼 수정 무리 빛
@@ -3971,6 +4104,39 @@ def lay_lost_landmarks(W, P, F):
     log("  잃은 v2 랜드마크 되살림 %d / %d: %s" % (len(got), len(LOST_LANDMARKS), " ".join(got)))
 
 
+def lay_pins(W, P, F):
+    """w9 (검토 wr4 1번 뒤쪽): 고정점 무리 자리만으로 되살아나지 않은 '눈에 띄는 것' — 판정 자리 눈높이 부채꼴(±40°, 4~60 m)에서
+    2단계 C 판에 있던 빛 내는 소품·떠도는 빛·키 2 m 넘는 소품·고목, 자리 앞 25 m 안 작은 빛(버섯·초) — 을 그 판 좌표·방향·크기 그대로 놓는다
+    (anchors_c.json "pins").
+    채움 맨 앞 (잃은 v2 랜드마크 다음)이라 자리를 먼저 잡는다"""
+    if _ANCHORS is None:
+        anchors("pins")
+    pins = _ANCHORS.get("pins", [])
+    got = collections.Counter()
+    for pn in pins:
+        a, (x, z) = pn.get("a", ""), pn["p"]
+        if pn["k"] == "wisp":
+            if P.under_water(x, z, 0.2):
+                continue
+            y = P.height(x, z) + 1.9
+            W.lights.append({"p": [round(x, 2), round(y, 2), round(z, 2)], "c": list(pn["c"]), "i": pn["i"], "r": pn["r"], "flicker": True, "weak": True})
+            W.fx.append({"type": "wisps", "p": [float(x), y - 0.6, float(z)], "r": 6.0})
+            got["wisp"] += 1
+            continue
+        kw = {}
+        if a == "standing_stone":
+            kw = dict(slope=0.45, ground="box", ground_margin=0.3, bury_max=0.4)
+        elif a in ("rock_b", "rock_flat"):
+            kw = dict(slope=None, ground="box", align_max=30, stamp=("rock", 1.3))
+        elif a.startswith("dead_tree"):
+            kw = dict(stamp=("leaves", 2.0))
+        elif a == "campfire":
+            kw = dict(slope=0.25, stamp=("ash", 1.2))
+        if P.put(a, float(x), float(z), yaw=float(pn["yaw"]), s=float(pn["s"]), **kw):
+            got[a] += 1
+    log("  고정 소품 (w9, 2단계 C 판 자리) %d / %d %s" % (sum(got.values()), len(pins), dict(got)))
+
+
 def fill_pick(W, P, rng, weight, n, gap, avoid_scene=15.0, avoid_poi=15.0, road_min=10.0, extra_ok=None):
     """가중치 지도(2049) 비례로 자리를 n 개까지 고른다 (서로 gap m 넘게, 장면·장소·길에서 떨어져)"""
     pick = in_mask(W, weight)
@@ -3997,6 +4163,41 @@ def fill_pick(W, P, rng, weight, n, gap, avoid_scene=15.0, avoid_poi=15.0, road_
     return got
 
 
+def fill_pick2(W, P, weight, n, gap, seed, cell=6.0, anchors_=(), avoid_scene=15.0, avoid_poi=15.0, road_min=10.0, extra_ok=None):
+    """w9: fill_pick 의 위치 격자판. 고정점(anchors_: 채움 항목 dict) 을 먼저, 그다음 무게 격자 후보(grid_order) 를 키 순서로 본다.
+    [(x, z, rng, 고정점 항목 또는 None)] — rng 는 그 자리 씨앗 (무리 내용). 한 자리의 결과가 다른 자리의 후보 순서를 바꾸지 않는다"""
+    pois = [((p if p else W.bridge_p), r) for (_, _, p, r) in POIS]
+    got = []
+
+    def ok(x, z):
+        if any((x - a) ** 2 + (z - b) ** 2 < gap * gap for a, b, _ in got):
+            return False
+        if sample(W.road_dist, x, z) < sample(W.road_hw, x, z) + road_min or P.under_water(x, z, 0.3):
+            return False
+        if any((x - s_["p"][0]) ** 2 + (z - s_["p"][1]) ** 2 < (s_["r"] + avoid_scene) ** 2 for s_ in W.scenes):
+            return False
+        if any((x - c[0]) ** 2 + (z - c[1]) ** 2 < (r + avoid_poi) ** 2 for c, r in pois if r < 150):
+            return False
+        if extra_ok is not None and not extra_ok(x, z):
+            return False
+        return True
+    for it in anchors_:
+        if len(got) >= n:
+            break
+        x, z = float(it["p"][0]), float(it["p"][1])
+        if ok(x, z):
+            got.append((x, z, it))
+    if len(got) < n:
+        xs, zs, _, _ = grid_order(weight, cell, seed)
+        for k in range(len(xs)):
+            if len(got) >= n:
+                break
+            x, z = float(xs[k]), float(zs[k])
+            if ok(x, z):
+                got.append((x, z, None))
+    return [(x, z, pos_rng(seed, x, z), it) for (x, z, it) in got]
+
+
 def cluster_feats(W):
     """무리 자리 무게에 쓰는 지형 특징: (줄·도랑 가까이, 비탈 꺾임)"""
     near = np.zeros(W.h.shape, np.float32)
@@ -4009,6 +4210,20 @@ def cluster_feats(W):
     near = np.clip(box_blur(near, 7, 2) * 12.0, 0, 1)
     brk = ss(np.abs(W.slope - box_blur(W.slope, 6)), 0.04, 0.15)
     return near, brk
+
+
+def wall_lift(W, x, z):
+    """w9: 자리 땅이 반지름 20 m 안 가장 낮은 땅(벽 발치)보다 얼마나 높은가 — 둘레 3 m 기울기가 0.6 을 넘는 산 벽 턱 위에서만 (아니면 0)"""
+    if sample(W.mount, x, z) < 0.02 and sample(W.dd, x, z) < -90:
+        return 0.0
+    i, j = int(z), int(x)
+    if float(W.slope[max(0, i - 3):i + 4, max(0, j - 3):j + 4].max()) <= 0.6:
+        return 0.0
+    return float(P_height(W, x, z) - W.h[max(0, i - 20):i + 21, max(0, j - 20):j + 21].min())
+
+
+def P_height(W, x, z):
+    return float(sample(W.h, x, z))
 
 
 def fill_clusters(W, P, rng, F, open_):
@@ -4061,7 +4276,10 @@ def fill_clusters(W, P, rng, F, open_):
         return 1 if ok else 0
 
     main_rng = P.rng
-    for (_, x, z, ci, cj) in cand:
+    # w9: 2단계 C 판 들판 무리 자리(고정점, 종류 그대로)를 먼저, 그다음 격자 후보
+    seq = [(float(a_["p"][0]), float(a_["p"][1]), None, None, a_["t"][3:]) for a_ in anchors("cl_*")] + \
+          [(x, z, ci, cj, None) for (_, x, z, ci, cj) in cand]
+    for (x, z, ci, cj, fixed) in seq:
         if n >= FILL_CLUSTERS:
             break
         if near_c(x, z):
@@ -4073,13 +4291,17 @@ def fill_clusters(W, P, rng, F, open_):
             continue
         if np.any((pois[:, 0] - x) ** 2 + (pois[:, 1] - z) ** 2 < pois[:, 2] ** 2):
             continue
-        rng = np.random.default_rng([CLUSTER_SEED, ci + 4096, cj + 4096, 1])      # 이 무리의 내용 (종류·크기·흩어짐)
+        if wall_lift(W, x, z) > 4.0:            # w9 (검토 wr4 5번): 산 벽 턱 위 (반지름 20 m 발치보다 4 m 넘게 높고 가파른 곳) 무리는 두지 않는다
+            continue
+        rng = np.random.default_rng([CLUSTER_SEED, ci + 4096, cj + 4096, 1]) if fixed is None else pos_rng(CLUSTER_SEED, x, z)   # 이 무리의 내용
         P.rng = rng
         hv = sample(W.hollow, x, z)
         cv = sample(W.crest, x, z) + 0.7 * ssf(sample(W.slope, x, z), 0.12, 0.32) + 0.5 * sample(brk, x, z)
         nv = sample(near, x, z)
         wt = np.array([0.35 + 1.3 * cv, 0.25 + 1.0 * nv, 0.2 + 1.2 * hv, 0.15 + 0.8 * hv, 0.22 + 0.4 * cv, 0.12])
         typ = CLUSTER_KINDS[int(rng.choice(len(CLUSTER_KINDS), p=wt / wt.sum()))]
+        if fixed in CLUSTER_KINDS:
+            typ = fixed
         gx_, gz_ = sample(W.gx, x, z), sample(W.gz, x, z)
         along = along_yaw(-gz_, gx_) if abs(gx_) + abs(gz_) > 0.02 else rng.uniform(0, 360)    # 등고선 방향
         ta = math.radians(along)
@@ -4253,6 +4475,49 @@ def fill_view_gaps(W, P, rng, F, open_):
     n = 0
     got = collections.Counter()
     main_rng = P.rng
+
+    def gap_group(rng, px, pz, nm, s0=None, yaw0=None):
+        """빈 방향 한 자리: 밝은 큰 바위 또는 작은 선돌 + 곁의 납작 바위·작은 돌·덤불 (s0·yaw0: 고정점의 크기·방향)"""
+        n0 = len(P.objects)
+        if nm == "rock_b":
+            s_ = rng.uniform(1.1, 1.45)
+            ok = P.put("rock_b", px, pz, s=s0 or s_, yaw=yaw0, slope=None, ground="box", align_max=30, stamp=("rock", 1.3))
+        else:
+            s_ = rng.uniform(0.55, 0.78)
+            ok = P.put("standing_stone", px, pz, s=s0 or s_, yaw=yaw0, slope=0.4, tilt=12, ground="box", ground_margin=0.12,
+                       bury_max=0.4, pad=False)
+        if not ok:
+            return False
+        if len(P.objects) > n0:
+            P.objects[-1]["cull"] = SINGLE_CULL
+        nc = 0
+        for q2 in range(6):                 # 곁에 붙은 납작 바위·작은 바위 둘 (외톨이로 흩어진 점이 되지 않게)
+            a2, d2 = rng.uniform(0, 2 * math.pi), rng.uniform(1.3, 2.5)
+            n1 = len(P.objects)
+            if P.put("rock_flat" if rng.random() < 0.5 else "rock_b", px + math.cos(a2) * d2, pz + math.sin(a2) * d2, s=rng.uniform(0.5, 0.8),
+                     slope=None, ground="box", align_max=35) and len(P.objects) > n1:
+                P.objects[-1]["cull"] = SINGLE_CULL
+                nc += 1
+                if nc >= 2:
+                    break
+        for q2 in range(int(rng.integers(1, 3))):
+            P.put("rock_c" if rng.random() < 0.6 else "rock_a", px + rng.normal(0, 1.4), pz + rng.normal(0, 1.4), s=rng.uniform(0.9, 1.3), slope=0.5)
+        if rng.random() < 0.5:
+            P.put("bush_dead", px + rng.normal(0, 1.8), pz + rng.normal(0, 1.8), s=rng.uniform(1.2, 1.6))
+        grid[(int(px // CELL), int(pz // CELL))].append((px, pz))
+        W.tufts.append((px, pz, 3.5, "fern" if nm != "standing_stone" else "weeds"))
+        F.items.append({"t": "gap", "p": [round(px, 1), round(pz, 1)], "a": nm})
+        got[nm] += 1
+        return True
+    # w9: 2단계 C 판 자리 (고정점) 먼저 — 그 판의 눈높이 앞 바위·선돌을 잃지 않게
+    for a_ in anchors("gap"):
+        px, pz = float(a_["p"][0]), float(a_["p"][1])
+        if sample(open_, px, pz) < 0.5 or sample(W.road_dist, px, pz) < sample(W.road_hw, px, pz) + 4 or P.under_water(px, pz, 0.3):
+            continue
+        if len(sc) and np.any((sc[:, 0] - px) ** 2 + (sc[:, 1] - pz) ** 2 < sc[:, 2] ** 2):
+            continue
+        P.rng = rng = pos_rng(VIEW_SEED, px, pz)
+        n += gap_group(rng, px, pz, a_.get("a", "standing_stone"), a_.get("s"), a_.get("yaw"))
     for jz, zc in enumerate(np.arange(BOUNDS[0][1] + 8, BOUNDS[1][1] - 8, st)):
         for ix, xc in enumerate(np.arange(BOUNDS[0][0] + 8, BOUNDS[1][0] - 8, st)):
             if n >= VIEW_GAP_MAX:
@@ -4278,35 +4543,9 @@ def fill_view_gaps(W, P, rng, F, open_):
                     if sample(open_, px, pz) < 0.5 or sample(W.road_dist, px, pz) < sample(W.road_hw, px, pz) + 4 or P.under_water(px, pz, 0.3):
                         continue
                     cv = sample(W.crest, px, pz) + ssf(sample(W.slope, px, pz), 0.12, 0.3)
-                    r_ = rng.random()
-                    n0 = len(P.objects)
-                    if r_ < 0.3 + 0.3 * cv:
-                        ok, nm = P.put("rock_b", px, pz, s=rng.uniform(1.1, 1.45), slope=None, ground="box", align_max=30, stamp=("rock", 1.3)), "rock_b"
-                    else:                               # (고목은 넣지 않는다: 숲 가장자리 최악 자리 그리는 물체 수가 2,010 이 됐다)
-                        ok, nm = P.put("standing_stone", px, pz, s=rng.uniform(0.55, 0.78), slope=0.4, tilt=12, ground="box", ground_margin=0.12,
-                                       bury_max=0.4, pad=False), "standing_stone"
-                    if not ok:
+                    r_ = rng.random()               # (고목은 넣지 않는다: 숲 가장자리 최악 자리 그리는 물체 수가 2,010 이 됐다)
+                    if not gap_group(rng, px, pz, "rock_b" if r_ < 0.3 + 0.3 * cv else "standing_stone"):
                         continue
-                    if len(P.objects) > n0:
-                        P.objects[-1]["cull"] = SINGLE_CULL
-                    nc = 0
-                    for q2 in range(6):                 # 곁에 붙은 납작 바위·작은 바위 둘 (외톨이로 흩어진 점이 되지 않게)
-                        a2, d2 = rng.uniform(0, 2 * math.pi), rng.uniform(1.3, 2.5)
-                        n1 = len(P.objects)
-                        if P.put("rock_flat" if rng.random() < 0.5 else "rock_b", px + math.cos(a2) * d2, pz + math.sin(a2) * d2, s=rng.uniform(0.5, 0.8),
-                                 slope=None, ground="box", align_max=35) and len(P.objects) > n1:
-                            P.objects[-1]["cull"] = SINGLE_CULL
-                            nc += 1
-                            if nc >= 2:
-                                break
-                    for q2 in range(int(rng.integers(1, 3))):
-                        P.put("rock_c" if rng.random() < 0.6 else "rock_a", px + rng.normal(0, 1.4), pz + rng.normal(0, 1.4), s=rng.uniform(0.9, 1.3), slope=0.5)
-                    if rng.random() < 0.5:
-                        P.put("bush_dead", px + rng.normal(0, 1.8), pz + rng.normal(0, 1.8), s=rng.uniform(1.2, 1.6))
-                    grid[(int(px // CELL), int(pz // CELL))].append((px, pz))
-                    W.tufts.append((px, pz, 3.5, "fern" if nm != "standing_stone" else "weeds"))
-                    F.items.append({"t": "gap", "p": [round(px, 1), round(pz, 1)], "a": nm})
-                    got[nm] += 1
                     n += 1
                     break
     P.rng = main_rng
@@ -4330,9 +4569,12 @@ def lay_skyline(W, P, rng, F, open_):
     used = [it["p"] for it in F.items if it["t"] in ("banner", "stone", "stone_row") or it["t"].startswith("landmark_")]
     placed = []
     got = collections.Counter()
-    cap = SKY_N // len(SKY_KINDS) + 1
     main_rng = P.rng
-    for (_, x, z, ci, cj) in cand:
+    # w9: 2단계 C 판 마루 실루엣 자리(고정점, 그 종류 먼저)를 먼저, 그다음 격자 후보. 종류 상한을 없앴다 (상한은 앞 자리 결과에 따라
+    #     뒤 자리 종류를 바꿔 마루 실루엣 30곳 중 22곳이 소품 하나 바뀜에 다른 종류가 됐다)
+    seq = [(float(a_["p"][0]), float(a_["p"][1]), None, None, a_["t"][4:]) for a_ in anchors("sky_*")] + \
+          [(x, z, ci, cj, None) for (_, x, z, ci, cj) in cand]
+    for (x, z, ci, cj, fixed) in seq:
         if len(placed) >= SKY_N:
             break
         if any((x - a) ** 2 + (z - b) ** 2 < SKY_GAP ** 2 for a, b in placed):
@@ -4343,14 +4585,14 @@ def lay_skyline(W, P, rng, F, open_):
             continue
         if sample(W.road_dist, x, z) < sample(W.road_hw, x, z) + 10 or P.under_water(x, z, 0.5):
             continue
-        rng = np.random.default_rng([SKY_SEED, ci + 4096, cj + 4096, 1])
+        rng = np.random.default_rng([SKY_SEED, ci + 4096, cj + 4096, 1]) if fixed is None else pos_rng(SKY_SEED, x, z)
         P.rng = rng
         first = int(rng.integers(0, len(SKY_KINDS)))
+        if fixed in SKY_KINDS:
+            first = SKY_KINDS.index(fixed)
         k, typ = 0, None
         for q_ in range(len(SKY_KINDS)):
             typ = SKY_KINDS[(first + q_) % len(SKY_KINDS)]
-            if got[typ] >= cap:
-                continue
             fy = rng.uniform(0, 360)
             k = sky_piece(W, P, rng, typ, x, z, fy)
             if k:
@@ -4360,7 +4602,7 @@ def lay_skyline(W, P, rng, F, open_):
             got[typ] += 1
             F.items.append({"t": "sky_" + typ, "p": [round(x, 1), round(z, 1)]})
     P.rng = main_rng
-    log("  마루 실루엣 %d %s (후보 %d)" % (len(placed), dict(got), len(cand)))
+    log("  마루 실루엣 %d %s (후보 %d, 고정점 %d)" % (len(placed), dict(got), len(cand), len(seq) - len(cand)))
 
 
 def sky_piece(W, P, rng, typ, x, z, fy):
@@ -4469,6 +4711,10 @@ def lay_fill(W, P):
     t0 = time.time()
     main_rng = P.rng
     P.rng = rng = np.random.default_rng(FILL_SEED)
+    P.hashed = True                         # w9: put 의 크기·방향은 자리 씨앗 (아래 하위 체계마다 따로 씨앗)
+
+    def srng(*k):
+        return np.random.default_rng([FILL_SEED] + [int(v) for v in k])
     F = FillLog()
     h = W.h
     hb = box_blur(h, 18)
@@ -4483,18 +4729,21 @@ def lay_fill(W, P):
         open_[rs, cs] *= ss(d, R, R + 20)
     W.fill_open = open_
     lay_lost_landmarks(W, P, F)             # w8: 잃은 v2 랜드마크 (자리를 먼저 잡는다)
+    lay_pins(W, P, F)                       # w9: 2단계 C 판에서 좋던 것 (판정 자리 부채꼴의 빛·키 큰 것·고목)
 
     # 1) 밭 경계 줄 (relief 의 등고선 줄·가로 줄): 턱이 있으면 턱 위 가장자리에, 없으면 둑 위에
     order = sorted(range(len(W.relief_lines)), key=lambda i: -W.relief_lines[i]["L"])
     for i in order:
         ln = W.relief_lines[i]
-        fill_line(W, P, rng, F, ln["pts"], ln["kind"], "cross" if ln["A"] <= 0 and ln["kind"] == "cross" else "field",
+        P.rng = lr = srng(11, i)             # w9: 줄마다 씨앗
+        fill_line(W, P, lr, F, ln["pts"], ln["kind"], "cross" if ln["A"] <= 0 and ln["kind"] == "cross" else "field",
                   up=ln["up"] if ln["A"] > 0.25 else None)
 
     # 1b) w4: 산기슭 경계 줄 (벽 발치 안쪽 16~30 m 를 따라 도는 옛 돌담·돌줄)
     fk, fp_ = [k_ for k_, _ in FOOT_WALL_KINDS], np.array([p_ for _, p_ in FOOT_WALL_KINDS])
     nfoot = 0
-    for run in foot_wall_lines(W, P):
+    for kr, run in enumerate(foot_wall_lines(W, P)):
+        P.rng = rng = srng(12, kr)
         c, Lr = resample(np.asarray(run, np.float64), 3.0)
         # 둘레 3 m 걸음의 잔 흔들림을 편다 (이웃 5 점 평균)
         if len(c) > 5:
@@ -4515,6 +4764,7 @@ def lay_fill(W, P):
     nmile = 0
     why = collections.Counter()
     for ri, (c, hw) in enumerate(W.road_curves):
+        P.rng = rng = srng(14, ri)
         seg = np.linalg.norm(np.diff(c, axis=0), axis=1)
         s = np.concatenate([[0], np.cumsum(seg)])
         pos = rng.uniform(40, 110)
@@ -4547,6 +4797,7 @@ def lay_fill(W, P):
         if scene_near(bx_, bz_, 32) or poi_near(bx_, bz_, 20) or any((bx_ - a) ** 2 + (bz_ - b) ** 2 < 180 ** 2 for a, b in used_sh):
             continue
         sd = bout if bout else 1
+        P.rng = rng = pos_rng(FILL_SEED + 15, bx_, bz_)
         x, z, yw, _, _ = road_point(W, ri, bx_, bz_, sd, 2.4)
         if P.put("shrine_roadside", x, z, yaw=yw, slope=0.4, ground="box"):
             fx_, fz_ = math.sin(math.radians(yw)), math.cos(math.radians(yw))
@@ -4560,13 +4811,14 @@ def lay_fill(W, P):
             nshr += 1
     ncart = 0
     cand = [rf for rf in getattr(W, "road_feat", []) if rf[5] < 0.4]
-    rng.shuffle(cand)
+    srng(16).shuffle(cand)
     used_c = []
     for (bx_, bz_, ri, nrm_, feat, sc_, bout) in cand:
         if ncart >= FILL_CARTS:
             break
         if scene_near(bx_, bz_, 35) or poi_near(bx_, bz_, 15) or any((bx_ - a) ** 2 + (bz_ - b) ** 2 < 200 ** 2 for a, b in used_c + used_sh):
             continue
+        P.rng = rng = pos_rng(FILL_SEED + 16, bx_, bz_)
         sd = 1 if rng.random() < 0.5 else -1
         x, z, yw, _, _ = road_point(W, ri, bx_, bz_, sd, 3.4)
         if P.put("cart_broken", x, z, yaw=yw + 90 + rng.normal(0, 20), slope=0.4, r=1.5):
@@ -4586,6 +4838,7 @@ def lay_fill(W, P):
     nspur = 0
     rwhy = collections.Counter()
     for ri, (c, hw) in enumerate(W.road_curves):
+        P.rng = rng = srng(17, ri)
         seg = np.linalg.norm(np.diff(c, axis=0), axis=1)
         s = np.concatenate([[0], np.cumsum(seg)])
         L = s[-1]
@@ -4640,11 +4893,14 @@ def lay_fill(W, P):
     log("  길가 경계 시도:", dict(rwhy), "줄 소품", dict(F.n))
     # 4) 나무 무리 (움푹한 곳·도랑 가·비탈 아래를 좋아한다)
     wg = open_ * (0.35 + 1.2 * W.hollow + 0.4 * ss(W.slope, 0.08, 0.25)) * (W.slope < 0.35)
-    groves = fill_pick(W, P, rng, wg, FILL_GROVES, FILL_GROVE_GAP, avoid_scene=14.0, road_min=9.0)
+    groves = fill_pick2(W, P, wg, FILL_GROVES, FILL_GROVE_GAP, FILL_SEED + 31, anchors_=anchors("grove"), avoid_scene=14.0, road_min=9.0)
     ntr = 0
-    for (cx, cz) in groves:
+    for (cx, cz, rng, an) in groves:
+        P.rng = rng
         R = rng.uniform(10, 19)
         el = rng.uniform(1.0, 1.8)
+        if an is not None and an.get("r"):
+            R = float(np.clip(an["r"] / el, 8.0, 21.0))       # 고정점: 2단계 C 판 무리 크기 (R × el)
         th = rng.uniform(0, math.pi)
         ca, sa = math.cos(th), math.sin(th)
 
@@ -4698,11 +4954,16 @@ def lay_fill(W, P):
     # 5) 바위 노두 (언덕 마루·능선·비탈)
     wo = W.crest * 1.4 + ss(W.slope, 0.18, 0.4) * (W.slope < 0.6) * 0.6
     wo = wo * (W.mount < 0.1) * (1 - ss(W.forest_plan, 0.1, 0.3))
-    outs = fill_pick(W, P, rng, wo.astype(np.float32), FILL_OUTCROPS, FILL_OUTCROP_GAP, avoid_scene=12.0, road_min=8.0)
-    for (cx, cz) in outs:
+    outs = fill_pick2(W, P, wo.astype(np.float32), FILL_OUTCROPS, FILL_OUTCROP_GAP, FILL_SEED + 32, anchors_=anchors("outcrop"),
+                      avoid_scene=12.0, road_min=8.0)
+    for (cx, cz, rng, an) in outs:
+        P.rng = rng
         gx_, gz_ = sample(W.gx, cx, cz), sample(W.gz, cx, cz)
         down = yaw_to(-gx_, -gz_) if abs(gx_) + abs(gz_) > 1e-3 else rng.uniform(0, 360)
-        main = [("cliff_c", 0.24, 0.36), ("cliff_a", 0.26, 0.38), ("cliff_b", 0.19, 0.26), ("cliff_c", 0.24, 0.36)][int(rng.integers(0, 4))]
+        mains = [("cliff_c", 0.24, 0.36), ("cliff_a", 0.26, 0.38), ("cliff_b", 0.19, 0.26), ("cliff_c", 0.24, 0.36)]
+        main = mains[int(rng.integers(0, 4))]
+        if an is not None and an.get("main"):
+            main = next((m_ for m_ in mains if m_[0] == an["main"]), main)
         s = rng.uniform(main[1], main[2])
         hgt = (P.meta.get(main[0], {}).get("_size") or [1, 1, 8])[2] * s
         ok = P.put(main[0], cx, cz, yaw=down + rng.normal(0, 12), s=s, slope=None, align=0.5, align_max=18, ground="box",
@@ -4732,9 +4993,10 @@ def lay_fill(W, P):
 
     # 5b) 작은 덩이: 바위 덩이(비탈·마루), 덤불 덩이(움푹한 곳), 쓰러진 나무 자리(그루터기·뿌리·통나무). 가까이서만 보이는 값싼 소품
     wc = open_ * (0.4 + W.hollow + W.crest + 0.6 * ss(W.slope, 0.1, 0.3))
-    clumps = fill_pick(W, P, rng, wc.astype(np.float32), FILL_CLUMPS, FILL_CLUMP_GAP, avoid_scene=8.0, road_min=6.0)
+    clumps = fill_pick2(W, P, wc.astype(np.float32), FILL_CLUMPS, FILL_CLUMP_GAP, FILL_SEED + 33, avoid_scene=8.0, road_min=6.0)
     ncl = collections.Counter()
-    for (cx, cz) in clumps:
+    for (cx, cz, rng, _an) in clumps:
+        P.rng = rng
         hv, cv = sample(W.hollow, cx, cz), sample(W.crest, cx, cz) + 0.6 * ssf(sample(W.slope, cx, cz), 0.12, 0.3)
         r_ = rng.random() * (1 + hv + cv)
         if r_ < cv + 0.35:
@@ -4769,9 +5031,10 @@ def lay_fill(W, P):
     # 5b2) w4: 무너진 움막·우리 터. 낮은 돌담 토막(× 0.75~0.95, 3.1~3.9 m) 2~4 개가 네모(3.5~5 × 4~6 m)로 둘러서고 한쪽(문·무너진 곳)이 빈다.
     #      안에 돌무더기, 가끔 모서리 선돌(문설주)이나 고목. 들판 어디서 봐도 20~30 m 안에 사람이 살던 흔적이 걸리게
     wh = (open_ * (W.slope < 0.25) * (0.5 + 0.5 * W.hollow + 0.3 * W.crest)).astype(np.float32)
-    huts = fill_pick(W, P, rng, wh, FILL_HUTS, FILL_HUT_GAP, avoid_scene=12.0, avoid_poi=12.0, road_min=8.0)
+    huts = fill_pick2(W, P, wh, FILL_HUTS, FILL_HUT_GAP, FILL_SEED + 34, anchors_=anchors("hut"), avoid_scene=12.0, avoid_poi=12.0, road_min=8.0)
     nhut = 0
-    for (cx, cz) in huts:
+    for (cx, cz, rng, _an) in huts:
+        P.rng = rng
         gx_, gz_ = sample(W.gx, cx, cz), sample(W.gz, cx, cz)
         base = along_yaw(-gz_, gx_) if abs(gx_) + abs(gz_) > 0.02 else rng.uniform(0, 360)    # 긴 벽이 등고선을 따라
         base += rng.normal(0, 12)
@@ -4815,13 +5078,17 @@ def lay_fill(W, P):
     barrow_sc = [s_["p"] for s_ in W.scenes if s_["type"] == "barrow"]
     far_barrow = lambda x, z: all((x - a) ** 2 + (z - b) ** 2 > 150 ** 2 for a, b in barrow_sc)
     wb = (W.crest + 0.5 * ss(-W.slope, -0.2, -0.05)) * open_
-    bars = fill_pick(W, P, rng, wb.astype(np.float32), FILL_BARROWS * 3, 130.0, avoid_scene=25.0, road_min=12.0, extra_ok=far_barrow)
+    bars = fill_pick2(W, P, wb.astype(np.float32), FILL_BARROWS * 3, 130.0, FILL_SEED + 35, anchors_=anchors("barrow"), avoid_scene=25.0,
+                      road_min=12.0, extra_ok=far_barrow)
     upright = np.array([(o["p"][0], o["p"][2]) for o in P.objects if o["a"] in ("stone_wall_low", "iron_fence", "standing_stone", "fence")]) \
         if P.objects else np.zeros((0, 2))
-    for (cx, cz) in bars:
+    for (cx, cz, rng, an) in bars:
         if sum(1 for it in F.items if it["t"] == "barrow") >= FILL_BARROWS:
             break
+        P.rng = rng
         R = rng.uniform(6.5, 8.5)
+        if an is not None and an.get("r"):
+            R = float(an["r"])
         if len(upright) and np.min((upright[:, 0] - cx) ** 2 + (upright[:, 1] - cz) ** 2) < (R + 3.0) ** 2:
             continue                                    # w4: 먼저 세운 돌담·울타리·선돌이 둔덕에 한쪽만 묻히지 않게
         if not P.terraform(cx, cz, 0.0, R, "mound", rng.uniform(0.9, 1.35), max_slope=0.55):
@@ -4858,15 +5125,20 @@ def lay_fill(W, P):
         P.stamps.append((cx, cz, R * 0.9, "moss"))
         F.items.append({"t": "barrow", "p": [round(cx, 1), round(cz, 1)], "r": round(R, 1)})
     ws = (W.crest * 1.5 + 0.2) * open_
-    stones = fill_pick(W, P, rng, ws.astype(np.float32), FILL_STONES, 95.0, avoid_scene=20.0, road_min=10.0)
-    for (cx, cz) in stones:
+    stones = fill_pick2(W, P, ws.astype(np.float32), FILL_STONES, 95.0, FILL_SEED + 36, anchors_=anchors("stone"), avoid_scene=20.0, road_min=10.0)
+    for (cx, cz, rng, an) in stones:
+        P.rng = rng
         s = rng.uniform(0.85, 1.2)
+        if an is not None and an.get("s"):
+            s = float(an["s"])
         if P.put("standing_stone", cx, cz, yaw=rng.uniform(0, 360), s=s, slope=0.45, ground="box", ground_margin=0.45):
             for q in range(int(rng.integers(1, 3))):
                 P.put("rock_c", cx + rng.normal(0, 1.6), cz + rng.normal(0, 1.6), slope=0.6)
             F.items.append({"t": "stone", "p": [round(cx, 1), round(cz, 1)], "s": round(s, 2)})
-    rows = fill_pick(W, P, rng, ws.astype(np.float32), FILL_ROWS, FILL_ROW_GAP, avoid_scene=25.0, road_min=14.0)
-    for (cx, cz) in rows:
+    rows = fill_pick2(W, P, ws.astype(np.float32), FILL_ROWS, FILL_ROW_GAP, FILL_SEED + 37, anchors_=anchors("stone_row"), avoid_scene=25.0,
+                      road_min=14.0)
+    for (cx, cz, rng, _an) in rows:
+        P.rng = rng
         gx_, gz_ = sample(W.gx, cx, cz), sample(W.gz, cx, cz)
         tv = np.array([-gz_, gx_]) if abs(gx_) + abs(gz_) > 1e-3 else np.array([1.0, 0.0])
         tv /= np.linalg.norm(tv) + 1e-9
@@ -4888,9 +5160,10 @@ def lay_fill(W, P):
 
     # 6b) w4: 들판 전장 흔적 깃발 (언덕 마루·능선). 찢긴 깃발 1~2 (4~5 m 세로 실루엣) + 발치의 쓰러진 전사·해골
     wfl = ((W.crest * 1.3 + 0.3 * ss(W.slope, 0.05, 0.2) + 0.15) * open_).astype(np.float32)
-    flags = fill_pick(W, P, rng, wfl, FILL_BANNERS, 110.0, avoid_scene=25.0, road_min=12.0)
+    flags = fill_pick2(W, P, wfl, FILL_BANNERS, 110.0, FILL_SEED + 38, anchors_=anchors("banner"), avoid_scene=25.0, road_min=12.0)
     nflag = 0
-    for (cx, cz) in flags:
+    for (cx, cz, rng, _an) in flags:
+        P.rng = rng
         got = 0
         for q in range(1 + (rng.random() < 0.45)):
             x, z = (cx, cz) if q == 0 else (cx + rng.normal(0, 3.0), cz + rng.normal(0, 3.0))
@@ -4908,9 +5181,11 @@ def lay_fill(W, P):
     # 6c) w4: 들판 영혼 수정 무리 (움푹한 곳·도랑 가). 큰 수정 하나가 등대 빛, 곁의 작은 수정은 가까이서만 켠다 (SMALL_GLOW_FAR).
     #     장소 둘레(광원이 몰린 곳)는 피한다
     wcr = ((W.hollow * 1.5 + 0.1) * open_ * (W.slope < 0.3)).astype(np.float32)
-    crys = fill_pick(W, P, rng, wcr, FILL_CRYSTALS, 150.0, avoid_scene=30.0, avoid_poi=110.0, road_min=14.0)
+    crys = fill_pick2(W, P, wcr, FILL_CRYSTALS, 150.0, FILL_SEED + 39, anchors_=anchors("crystal"), avoid_scene=30.0, avoid_poi=110.0,
+                      road_min=14.0)
     ncry = 0
-    for (cx, cz) in crys:
+    for (cx, cz, rng, _an) in crys:
+        P.rng = rng
         if not P.put("soul_crystal", cx, cz, s=rng.uniform(0.9, 1.15), slope=0.3, stamp=("rock", 1.3)):
             continue
         for q in range(int(rng.integers(1, 3))):
@@ -4930,12 +5205,13 @@ def lay_fill(W, P):
         ncry += 1
     log("  들판 깃발 %d, 들판 수정 무리 %d" % (nflag, ncry))
     # 6d) w5: 언덕 마루의 키 큰 실루엣, 6e) 들판 무리 (w4 의 고르게 흩뿌린 낱개 대신)
-    lay_skyline(W, P, rng, F, open_)
-    fill_clusters(W, P, rng, F, open_)
-    fill_view_gaps(W, P, rng, F, W.cluster_open)
+    lay_skyline(W, P, srng(20), F, open_)
+    fill_clusters(W, P, srng(21), F, open_)
+    fill_view_gaps(W, P, srng(22), F, W.cluster_open)
 
     # 7) 마른 도랑: 바닥 돌·둑의 뿌리·덤불·유령 백합
-    for dt in W.ditches:
+    for di, dt in enumerate(W.ditches):
+        P.rng = rng = srng(23, di)
         c, L = dt["pts"], dt["L"]
         pos = rng.uniform(4, 10)
         nd = 0
@@ -4966,7 +5242,8 @@ def lay_fill(W, P):
                         "D": round(dt["D"], 2)})
 
     # 8) 장면 둘레 유령 백합·불·전장 장면 둘레 재, 늪·호수·개울가 꽃
-    for s_ in W.scenes:
+    for si, s_ in enumerate(W.scenes):
+        P.rng = rng = srng(24, si)
         R = s_["r"]
         for q in range(int(rng.integers(2, 5))):
             a = rng.uniform(0, 2 * math.pi)
@@ -4976,9 +5253,10 @@ def lay_fill(W, P):
                 a, d = rng.uniform(0, 2 * math.pi), rng.uniform(0, R + 3)
                 P.stamps.append((s_["p"][0] + math.cos(a) * d, s_["p"][1] + math.sin(a) * d, rng.uniform(1.4, 3.4), "ash"))
     shore = 0
-    for _ in range(900):
+    for t_sh in range(900):
         if shore >= 60:
             break
+        P.rng = rng = srng(25, t_sh)
         if rng.random() < 0.55:
             a = rng.uniform(0, 2 * math.pi)
             x, z = SWAMP[0] + math.cos(a) * rng.uniform(SWAMP_R - 40, SWAMP_R + 25), SWAMP[1] + math.sin(a) * rng.uniform(SWAMP_R - 40, SWAMP_R + 25)
@@ -4998,6 +5276,7 @@ def lay_fill(W, P):
             shore += 1
     F.items.extend(getattr(W, "foot_items", []))         # 벼랑 밑동 바위 무리 (lay_mountain_foot)
     P.rng = main_rng
+    P.hashed = False
     W.fill = F
     log("  작은 덩이:", dict(ncl))
     log("채움: 줄 소품 %s, 밭 줄 구간 %d · 길가·뻗는 줄 구간 %d (뻗는 줄 %d), 나무 무리 %d (고목 %d), 바위 노두 %d, 작은 둔덕 %d, 선돌 %d, 선돌 줄 %d, "
@@ -5506,12 +5785,16 @@ def details(W, P):
         log("맨땅 얼룩: 풀 합 ×%.3f" % (sum(float(d[k][win].sum()) for k in d) / max(t0, 1.0)))
     # 소품 자리는 비운다
     clear = np.ones(h.shape, np.float32)
+    soft = np.ones(h.shape, np.float32)
     for (x, z, r, kind) in P.stamps:
         rr = max(r * (GRASS_HUG_CLEAR if kind == "hug" else 0.9), 0.35)
         rs, cs, dd = disk(h.shape, x, z, rr + 0.8)
+        if kind in ("leaves", "moss") and r > 5.0:        # w9 (검토 wr4 N7): 나무 무리·둔덕 바닥 칠은 풀을 반쯤만 걷는다 (낙엽 맨땅이 되지 않게)
+            soft[rs, cs] *= 1 - 0.45 * (1 - ss(dd, rr * 0.7, rr + 0.6))
+            continue
         clear[rs, cs] *= ss(dd, rr * 0.7, rr + 0.6)
     for k in d:
-        d[k] = np.clip(d[k] * clear, 0, 1)
+        d[k] = np.clip(d[k] * clear * soft, 0, 1)
     clutter_density(W, P, d, dry, clear)
     cover_density(W, P, d, dry, clear)      # w8: 땅 덮개 (덮개 칸 안 풀은 걷는다)
     W.det = d
@@ -5665,13 +5948,39 @@ def clutter_density(W, P, d, dry, clear):
                                   for n, m, _, _, _ in active))
 
 
+def cover_clumps(Xw, Zw):
+    """w9: 덮개 덩이 (0~1). COVER_CLUMP m 격자 칸마다 해시로 덩이 하나 — 자리·반지름(작은 것이 많게)·길쭉함(1 : 1~2.2)·방향, 12% 는 빈 칸.
+    좌표를 14 m·5 m 무늬로 흔들어 윤곽이 들쭉날쭉하고, 이웃 덩이와 이어지기도 한다. 가장자리 2 m 에서 서서히"""
+    qx = Xw + 5.0 * fbm(Xw, Zw, 1 / 14.0, 2, COVER_SEED + 8) + 1.6 * fbm(Xw, Zw, 1 / 5.0, 1, COVER_SEED + 10)
+    qz = Zw + 5.0 * fbm(Xw, Zw, 1 / 14.0, 2, COVER_SEED + 9) + 1.6 * fbm(Xw, Zw, 1 / 5.0, 1, COVER_SEED + 14)
+    C2 = COVER_CLUMP
+    ci0, cj0 = np.floor(qx / C2).astype(np.int64), np.floor(qz / C2).astype(np.int64)
+    clump = np.zeros(Xw.shape, np.float32)
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            ii, jj = ci0 + di, cj0 + dj
+            sd = COVER_SEED + 30
+            cx_ = (ii + 0.1 + 0.8 * hash_u(sd, ii, jj, 0)) * C2
+            cz_ = (jj + 0.1 + 0.8 * hash_u(sd, ii, jj, 1)) * C2
+            r_ = COVER_CLUMP_R[0] + (COVER_CLUMP_R[1] - COVER_CLUMP_R[0]) * hash_u(sd, ii, jj, 2) ** 1.4
+            asp = 1.0 + 1.2 * hash_u(sd, ii, jj, 3)
+            th = hash_u(sd, ii, jj, 4) * np.pi
+            keep = hash_u(sd, ii, jj, 5) > 0.12
+            dx, dz = qx - cx_, qz - cz_
+            u = dx * np.cos(th) + dz * np.sin(th)
+            v = -dx * np.sin(th) + dz * np.cos(th)
+            d_ = np.hypot(u / asp ** 0.5, v * asp ** 0.5)
+            np.maximum(clump, (ss(r_ - d_, 0.0, 2.0) * keep).astype(np.float32), out=clump)
+    return clump
+
+
 def cover_plan(W, P, over):
-    """w8: 들판 땅 덮개 덩이 지도 (보로노이 칸을 15 m 무늬로 뒤틀어 10~40 m 덩이). 칸마다 덮개 한 가지(또는 빈 풀밭)를 지형 특징을 따라 고른다:
-    짚(마른 풀밭·마루), 고사리(움푹한 곳·숲 가장자리·비탈), 엉겅퀴(폐허·무덤·맨흙 둘레), 히스(마루·바위). 칸 안은 짙게, 경계는 COVER_EDGE 로 짧게 끊는다.
-    W.cover[이름] (0~1) 을 남기고 칸 밑 지형을 칠한다. 칸 씨앗은 위치 격자 (COVER_SEED) 라 다른 배치가 바뀌어도 덩이 무늬는 그대로다"""
+    """w9: 들판 땅 덮개 — 군락(지형, 60~150 m) → 덩이(8~25 m) → 포기 몰림(4.5 m) 세 단계 (위 COVER_* 설명).
+    W.cover[이름] = 포기 밀도 (0~1, COVER_PEAK 로 나눈 값), W.cover_mask[이름] = 덩이 넓이 (풀 걷기·칠), W.cover_any. 칸 밑 지형을 칠한다.
+    지형·소품 둘레 지도만 쓰고 난수 흐름을 쓰지 않아 다른 배치가 바뀌어도 군락 무늬는 그대로다"""
     names = [c[0] for c in COVER]
     active = [n for n in names if n in P.meta]
-    W.cover = {}
+    W.cover, W.cover_mask = {}, {}
     if not active:
         return
     t0 = time.time()
@@ -5680,61 +5989,68 @@ def cover_plan(W, P, over):
     z0, z1, x0, x1 = bz0 - 8, bz1 + 8, bx0 - 8, bx1 + 8
     win = (slice(z0, z1), slice(x0, x1))
     Xw, Zw = X[win], Z[win]
-    wx = Xw + COVER_WARP * fbm(Xw, Zw, 1 / 15.0, 2, COVER_SEED + 1)
-    wz = Zw + COVER_WARP * fbm(Xw, Zw, 1 / 15.0, 2, COVER_SEED + 2)
-    C = COVER_CELL
-    gi0, gj0 = int(x0 // C) - 2, int(z0 // C) - 2
-    ni, nj = int(x1 // C) + 3 - gi0, int(z1 // C) + 3 - gj0
-    rng = np.random.default_rng(COVER_SEED)
-    jit = rng.random((nj, ni, 2))
-    pick_u = rng.random((nj, ni))
-    mix_u = rng.random((nj, ni))
-    sx = (np.arange(ni)[None, :] + gi0 + 0.1 + 0.8 * jit[..., 0]) * C
-    sz = (np.arange(nj)[:, None] + gj0 + 0.1 + 0.8 * jit[..., 1]) * C
-    # 칸마다 종류: 씨앗 자리의 지형 특징
+    hw_ = h[win]
+    conv = (box_blur(h, 20) - box_blur(h, 60))[win]                     # + 볼록한 마루, − 오목한 골
+    slb = box_blur(sl, 5)[win]
     nr = prop_near(W, P)
-    fedge = ss(W.forest, 0.05, 0.3) * (1 - ss(W.forest, 0.5, 0.8))
-    bare = getattr(W, "bare", None)
-    px = np.clip(sx, 0, RES - 1).astype(np.int32)
-    pz = np.clip(sz, 0, RES - 1).astype(np.int32)
-
-    def at(a):
-        return a[pz, px] if a is not None else np.zeros(px.shape, np.float32)
-    macro = ss(fbm(sx.astype(np.float32) + 0 * sz, sz.astype(np.float32) + 0 * sx, 1 / 170.0, 2, COVER_SEED + 7), -0.3, 0.3)
-    wt = np.stack([
-        COVER_EMPTY * (0.35 + 1.6 * macro),                                                    # 빈 풀밭 (170 m 무늬: 트인 풀밭 지역 / 조각보 지역)
-        0.5 + 1.2 * at(W.dry) + 0.5 * at(W.crest),                                              # 짚
-        0.35 + 1.3 * at(W.hollow) + 0.9 * at(fedge) + 0.6 * ss(at(sl), 0.1, 0.3),               # 고사리
-        0.25 + 1.0 * at(nr["ruin"]) + 0.5 * at(nr["grave"]) + 0.5 * at(bare),                   # 엉겅퀴
-        0.3 + 1.3 * at(W.crest) + 0.7 * at(nr["rock"]) + 0.4 * ss(at(sl), 0.2, 0.4)]).astype(np.float32)   # 히스
+    fedge = (ss(W.forest, 0.05, 0.3) * (1 - ss(W.forest, 0.5, 0.8)))[win]
+    wet = np.zeros(h.shape, np.float32)
+    (cz0, cz1), (cx0, cx1) = W.creek_win
+    wet[cz0:cz1, cx0:cx1] = 1 - ss(W.creek_dist - W.creek_wt, 6.0, 45.0)
+    for c, r in ((SWAMP, SWAMP_R + 10), (LAKE, LAKE_R + 10)):
+        rs, cs, dd = disk(h.shape, c[0], c[1], r + 50)
+        wet[rs, cs] = np.maximum(wet[rs, cs], 1 - ss(dd, r, r + 50))
+    wet = wet[win]
+    ruin30 = np.clip(box_blur(np.maximum(nr["ruin"], nr["grave"]), 10)[win] * 5.0, 0, 1)
+    road30 = (1 - ss(W.road_dist - W.road_hw, 8.0, 30.0))[win]
+    dry = W.dry[win]
+    crest = W.crest[win]
+    # 1) 군락: 지형 점수 (0 빈 풀밭, 1 짚, 2 고사리, 3 엉겅퀴, 4 히스)
+    sc = np.stack([
+        COVER_EMPTY * (0.75 + 0.5 * ss(fbm(Xw, Zw, 1 / 260.0, 2, COVER_SEED + 7), -0.3, 0.3)),
+        (1 - ss(slb, 0.07, 0.17)) * (0.35 + 1.1 * ss(-conv, 0.15, 1.2) + 0.9 * wet + 0.6 * dry),
+        ss(slb, 0.12, 0.2) * (1 - ss(slb, 0.47, 0.62)) * 1.45 + 0.9 * fedge,
+        1.5 * ruin30 + 0.55 * road30 * (1 - ss(slb, 0.2, 0.35)),
+        (0.3 + 1.25 * ss(conv, 0.15, 1.2) + 0.6 * crest) * (1 - 0.6 * wet) * (1 - ss(slb, 0.3, 0.5))]).astype(np.float32)
+    sc = np.stack([box_blur(sc[k], 6) for k in range(5)])
+    for k in range(5):
+        sc[k] += COVER_COMM_NOISE * fbm(Xw, Zw, 1 / COVER_COMM, 2, COVER_SEED + 20 + k)
     for k, n in enumerate(names):
         if n not in active:
-            wt[k + 1] = 0
-    cdf = np.cumsum(wt, 0) / wt.sum(0, keepdims=True)
-    typ = (pick_u[None] > cdf).sum(0)                       # 0 = 빈 칸, 1~4 = 덮개
-    sec = 1 + (typ - 1 + 1 + (mix_u * 3).astype(np.int32)) % 4     # 섞이는 이웃 덮개 (자기와 다른 것)
-    ci = np.floor(wx / C).astype(np.int32) - gi0
-    cj = np.floor(wz / C).astype(np.int32) - gj0
-    d1 = np.full(wx.shape, 1e9, np.float32)
-    id1 = np.zeros(wx.shape, np.int32)
-    for di in (-1, 0, 1):
-        for dj in (-1, 0, 1):
-            ii, jj = np.clip(ci + di, 0, ni - 1), np.clip(cj + dj, 0, nj - 1)
-            d = np.hypot(wx - sx[jj, ii], wz - sz[jj, ii]).astype(np.float32)
-            closer = d < d1
-            id1 = np.where(closer, jj * ni + ii, id1)
-            d1 = np.where(closer, d, d1)
-    tmap = typ.ravel()[id1]
-    smap = sec.ravel()[id1]
-    # 경계는 종류가 다른 이웃 칸과의 사이에만 (같은 종류 칸끼리는 이어진 한 덩이가 된다)
-    d2 = np.full(wx.shape, 1e9, np.float32)
-    for di in (-2, -1, 0, 1, 2):
-        for dj in (-2, -1, 0, 1, 2):
-            ii, jj = np.clip(ci + di, 0, ni - 1), np.clip(cj + dj, 0, nj - 1)
-            other = typ[jj, ii] != tmap
-            d = np.hypot(wx - sx[jj, ii], wz - sz[jj, ii]).astype(np.float32)
-            d2 = np.where(other & (d < d2), d, d2)
-    edge = (d2 - d1) * 0.5                                   # 다른 종류 칸 경계(이등분선)까지 대략 거리
+            sc[k + 1] = -9.0
+    # 군락 몫 맞추기: 지형 점수 순위는 그대로 두고 종류마다 더할 값(bias)을 COVER_SHARE 몫이 되게 (걸을 들판, 4 m 표본)
+    fm = ((W.fill_open[win] > 0.5) if getattr(W, "fill_open", None) is not None else np.ones(Xw.shape, bool))[::4, ::4]
+    ss_ = sc[:, ::4, ::4][:, fm]
+    tgt = np.array(COVER_SHARE, np.float64)
+    tgt = np.where(np.array([1] + [n in active for n in names]), tgt, 0.0)
+    tgt /= tgt.sum()
+    bias = np.zeros(5, np.float32)
+    for it_ in range(60):
+        cnt = np.bincount(np.argmax(ss_ + bias[:, None], 0), minlength=5) / max(1, ss_.shape[1])
+        bias += (0.6 * (tgt - cnt)).astype(np.float32)
+    sc += bias[:, None, None]
+    dom = np.argmax(sc, 0)
+    sc2 = sc.copy()
+    np.put_along_axis(sc2, dom[None], -9.0, 0)
+    sec = np.argmax(sc2, 0)
+    del sc2
+    # 나무 무리 바닥: 고사리 군락 (무리 반지름 × 0.9)
+    grove = np.zeros(h.shape, np.float32)
+    for it in (W.fill.items if hasattr(W, "fill") else []):
+        if it["t"] == "grove":
+            r = float(it.get("r", 12.0)) * 0.9
+            rs, cs, dd = disk(h.shape, it["p"][0], it["p"][1], r + 4)
+            grove[rs, cs] = np.maximum(grove[rs, cs], 1 - ss(dd, r * 0.6, r + 3))
+    grove = grove[win]
+    dom = np.where(grove > 0.5, 2, dom)
+    # 군락 무게 (경계 4~8 m 섞임: 두 군락이 섞이며 밀도가 준다)
+    memb = np.stack([box_blur((dom == k).astype(np.float32), COVER_BLEND) for k in range(5)]) ** 1.6
+    # 2) 덩이 (8~25 m) 와 3) 포기 몰림
+    clump = cover_clumps(Xw, Zw)
+    clump = clump + COVER_SPARSE * (1 - clump)
+    clump = np.maximum(clump, COVER_GROVE * grove * ss(fbm(Xw, Zw, 1 / 7.0, 2, COVER_SEED + 12), -0.25, 0.1))
+    dm = 0.45 + 1.05 * ss(fbm(Xw, Zw, 1 / 4.5, 2, COVER_SEED + 11), -0.25, 0.3)
+    mix2 = COVER_SECOND * 2.5 * ss(fbm(Xw, Zw, 1 / 5.5, 2, COVER_SEED + 13), 0.15, 0.4)     # 덩이 안 둘째 종류 얼룩 (넓이 약 20%)
     # 놓아도 되는 들판
     hw = W.road_hw[win]
     ex = ((Xw - GRAVE_C[0]) / GRAVE_R[0]) ** 2 + ((Zw - GRAVE_C[1]) / GRAVE_R[1]) ** 2
@@ -5742,9 +6058,8 @@ def cover_plan(W, P, over):
         * ss(W.road_dist[win], hw + 1.0, hw + 3.5) * ss(ex, 1.1, 1.35) * (1 - ss(W.forest[win], 0.35, 0.6))
     for c, r, lev in ((SWAMP, SWAMP_R + 40, W.swamp_level), (LAKE, LAKE_R + 30, W.lake_level)):
         dd = np.sqrt((Xw - c[0]) ** 2 + (Zw - c[1]) ** 2)
-        field *= 1 - (dd < r) * ss(-(h[win] - lev), -1.2, -0.3)
-    field *= 1 - W.pool_mask[win] * ss(-(h[win] - W.pool_level), -0.8, -0.2)
-    (cz0, cz1), (cx0, cx1) = W.creek_win
+        field *= 1 - (dd < r) * ss(-(hw_ - lev), -1.2, -0.3)
+    field *= 1 - W.pool_mask[win] * ss(-(hw_ - W.pool_level), -0.8, -0.2)
     cr = np.ones(h.shape, np.float32)
     cr[cz0:cz1, cx0:cx1] = ss(W.creek_dist - W.creek_wt, 2.0, 6.0)
     field *= cr[win]
@@ -5756,37 +6071,39 @@ def cover_plan(W, P, over):
     gp = getattr(W, "gp", None)
     if gp is not None:
         field *= (1 - 0.85 * gp[win])                       # 맨땅 얼룩은 덩이 안 빈터가 된다
-    inside = ss(edge, 0.15, COVER_EDGE)
-    tex = (0.72 + 0.28 * ss(fbm(Xw, Zw, 1 / 4.5, 2, COVER_SEED + 3), -0.3, 0.3)) * (1 - 0.8 * ss(fbm(Xw, Zw, 1 / 6.0, 2, COVER_SEED + 4), 0.32, 0.55))
-    spot = ss(fbm(Xw, Zw, 1 / 3.5, 2, COVER_SEED + 5), 0.15, 0.4)
-    base = (field * inside).astype(np.float32)
+    base = (field * clump).astype(np.float32)
     shp = h.shape
     cov_any = np.zeros(shp, np.float32)
     for k, n in enumerate(names):
         full = np.zeros(shp, np.float32)
+        mk = np.zeros(shp, np.float32)
         if n in active:
-            v = base * tex * ((tmap == k + 1) * (1 - COVER_MIX * spot) + (smap == k + 1) * (tmap > 0) * COVER_MIX * 2.5 * spot)
-            full[win] = np.clip(v, 0, 1)
+            m_ = base * (memb[k + 1] * (1 - mix2 * (sec != k + 1)) + mix2 * (sec == k + 1) * (1 - memb[0]) * (dom != k + 1))
+            mk[win] = np.clip(m_, 0, 1)
+            full[win] = np.clip(m_ * dm / COVER_PEAK, 0, 1)
         W.cover[n] = full
-        cov_any = np.maximum(cov_any, full)
+        W.cover_mask[n] = mk
+        cov_any = np.maximum(cov_any, mk)
     W.cover_any = cov_any
-    # 칸 밑 지형 칠 (덮개 사이로 보이는 땅): 짚 = 흙, 고사리 = 낙엽, 엉겅퀴 = 흙 + 재, 히스 = 이끼 + 진흙
+    # 덩이 밑 지형 칠 (덮개 사이로 보이는 땅): 짚 = 흙, 고사리 = 낙엽, 엉겅퀴 = 흙 + 재, 히스 = 이끼 + 진흙
     a = np.zeros(shp, np.float32)
     for k, (lay, amt) in enumerate((("dirt", 0.75), ("leaves", 0.8), ("dirt", 0.6), ("moss", 0.8))):
+        mk = W.cover_mask[names[k]][win]
         a[:] = 0
-        a[win] = base * (tmap == k + 1) * COVER_PAINT * amt
+        a[win] = mk * COVER_PAINT * amt
         over(lay, a)
         if k == 2:
-            a[win] = base * (tmap == 3) * COVER_PAINT * 0.35
+            a[win] = mk * COVER_PAINT * 0.35
             over("ash", a)
         if k == 3:
-            a[win] = base * (tmap == 4) * COVER_PAINT * 0.4 * ss(fbm(Xw, Zw, 1 / 5.0, 2, COVER_SEED + 6), -0.1, 0.3)
+            a[win] = mk * COVER_PAINT * 0.4 * ss(fbm(Xw, Zw, 1 / 5.0, 2, COVER_SEED + 6), -0.1, 0.3)
             over("mud", a)
     m = (W.fill_open[win] > 0.5) if getattr(W, "fill_open", None) is not None else (field > 0.5)
-    W.cover_types = typ
-    log("땅 덮개 덩이 (w8): 칸 %d 개 (%.0f m), 걸을 들판의 %.1f%% 가 덮개 (%s), %.1f 초" % (
-        ni * nj, C, 100 * float((cov_any[win][m] > 0.3).mean()),
-        ", ".join("%s %.1f%%" % (n, 100 * float((W.cover[n][win][m] > 0.3).mean())) for n in active), time.time() - t0))
+    W.cover_types = dom
+    comm = ", ".join("%s %.0f%%" % (nm, 100 * float((dom[m] == k).mean())) for k, nm in enumerate(["빈 풀밭"] + names))
+    log("땅 덮개 군락 (w9): 군락 %s (더한 값 %s) | 덩이가 덮는 걸을 들판 %.1f%% (%s), %.1f 초" % (
+        comm, " ".join("%.2f" % b_ for b_ in bias), 100 * float((cov_any[win][m] > 0.3).mean()),
+        ", ".join("%s %.1f%%" % (n, 100 * float((W.cover_mask[n][win][m] > 0.3).mean())) for n in active), time.time() - t0))
 
 
 def cover_density(W, P, d, dry, clear):
@@ -5798,10 +6115,14 @@ def cover_density(W, P, d, dry, clear):
     hw = W.road_hw
     keep = ss(W.road_dist, hw + 0.5, hw + 2.0) * dry * clear
     ca = W.cover_any
+    rm = np.zeros(W.h.shape, np.float32)                # w9: 종류별 풀 걷기 (짚·고사리 0.7, 히스·엉겅퀴 0.22~0.25)
+    for n_, f_ in COVER_GRASS_BY.items():
+        if n_ in W.cover_mask:
+            rm = np.maximum(rm, f_ * W.cover_mask[n_])
     for k in ("grass_a", "grass_b", "fern_a"):
-        d[k] = np.clip(d[k] * (1 - COVER_GRASS * ca), 0, 1)
+        d[k] = np.clip(d[k] * (1 - rm), 0, 1)
     for k in ("grass_dead", "weeds"):
-        d[k] = np.clip(d[k] * (1 - 0.5 * COVER_GRASS * ca), 0, 1)
+        d[k] = np.clip(d[k] * (1 - 0.5 * rm), 0, 1)
     if "shrub_dry" in d:                        # 마른 덤불은 덮개 칸 안에서 반쯤 (덮개 사이로 조금 남는다)
         d["shrub_dry"] = np.clip(d["shrub_dry"] * (1 - 0.5 * ca), 0, 1)
     for name, mx, lo, hi, mslope in COVER:
@@ -6236,11 +6557,24 @@ def prune_wall_rocks(W, P):
                 if g < top - 0.3:
                     low = min(low, max(y + wy, g))
                     st.append(sl[int(z + wz), int(x + wx)])
-        if not st:
+        # w9: 검사(wallrock3)와 같은 식도 함께 본다 (방향만 돌린 바닥 상자, 드러난 점의 높이 = max(원점 y, 땅))
+        yw = math.atan2(2 * (o["q"][3] * o["q"][1] + o["q"][0] * o["q"][2]), 1 - 2 * (o["q"][1] ** 2 + o["q"][0] ** 2))
+        cy, sy = math.cos(yw), math.sin(yw)
+        low2, st2 = 1e9, []
+        for u in np.linspace(-1, 1, 9):
+            for v in np.linspace(-1, 1, 9):
+                lx, lz = u * hx, v * hz
+                wx, wz = x + lx * cy + lz * sy, z - lx * sy + lz * cy
+                g = P.height(wx, wz)
+                if g < top - 0.3:
+                    low2 = min(low2, max(y, g))
+                    st2.append(sl[int(wz), int(wx)])
+        if not st and not st2:
             continue
         i, j = int(z), int(x)
         foot = float(W.h[max(0, i - 20):i + 21, max(0, j - 20):j + 21].min())
-        if float(np.median(st)) > 1.0 and low - foot > WALLROCK_LIFT:
+        if (st and float(np.median(st)) > 1.0 and low - foot > WALLROCK_LIFT) or \
+                (st2 and float(np.median(st2)) > 1.0 and low2 - foot > WALLROCK_LIFT - 0.5):
             drop.add(k)
     by = drop_objects(P, drop) if drop else {}
     log("벽면 바위 다시 보기: 벽면에 박혀 드러난 바닥이 발치보다 %.1f m 넘게 위인 바위 %d 개 뺌 %s" % (WALLROCK_LIFT, len(drop), dict(by)))
@@ -6305,13 +6639,14 @@ def main():
     lay_fields(W, P)
     scene_report(W, P)
     scene_zones(W)
+    P.rng = np.random.default_rng([FX_SEED, seed])     # w9: 효과·광원 정리 씨앗 (앞 배치 난수 흐름과 떼었다)
     lay_effects(W, P)
     beacon_emitters(W, P)
     trim_lights(W, P)
     prune_buried(W, P)
-    prune_wall_rocks(W, P)
     thin_forest_brambles(W, P)
     relief_late(W, P, pads)          # w8: 중간 굴곡 (장면·소품 자리를 정한 뒤, 소품 둘레 밖에만)
+    prune_wall_rocks(W, P)           # w9 (검토 wr4 5번): 중간 굴곡 뒤 마지막 땅으로 (전에는 앞이라 굴곡 뒤 생긴 3 개를 놓쳤다)
     log("지형 고치기: 큰 소품 밑 평탄화 %d 번, 평탄화로도 안 돼 뺀 큰 소품 %d 개 %s, 기울기 넘어 되돌림 %d 번" % (
         P.pads, P.pad_reject, dict(P.pad_reject_by), P.tf_undo))
     paint(W, P)

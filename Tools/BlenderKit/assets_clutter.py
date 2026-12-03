@@ -1141,13 +1141,23 @@ def _fexport(name, G):
 
 # 색 (선형, 아틀라스 칸 밝기 0.5~0.9 와 곱해진다). 밤 보라 달빛 아래에서 덩이끼리 색으로 갈리게: 짚 금빛 / 녹슨 구리 / 회녹 + 자홍 / 자줏빛 갈색
 STRAW_TALL = [(0.44, 0.34, 0.14), (0.5, 0.39, 0.17), (0.4, 0.33, 0.17), (0.47, 0.35, 0.12)]
-BRACKEN = [(0.36, 0.14, 0.045), (0.42, 0.19, 0.06), (0.3, 0.12, 0.05), (0.38, 0.22, 0.08)]
+
+
+def _desat(c, k, v=1.0):
+    """w9: 채도를 k 만큼 덜고 (0 = 그대로, 1 = 회색) 명도 × v"""
+    l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    return tuple(max(0.0, (x + (l - x) * k) * v) for x in c)
+
+
+# w9 (검토 wr4 3번): 녹슨 고사리 주황이 달빛 장면에서 가장 튀었다 → 채도 −35%·명도 −15% (녹슨 갈색 쪽). 히스 끝 라벤더 채도 −40%.
+#   엉겅퀴 꽃 머리가 2~3 m 에서 흰 솜뭉치처럼 보였다 → 회분홍·마른 갈색
+BRACKEN = [_desat(c, 0.35, 0.85) for c in [(0.36, 0.14, 0.045), (0.42, 0.19, 0.06), (0.3, 0.12, 0.05), (0.38, 0.22, 0.08)]]
 BRACKEN_GREEN = [(0.1, 0.12, 0.04), (0.13, 0.13, 0.05)]
 THISTLE_LEAF = [(0.09, 0.12, 0.085), (0.11, 0.13, 0.09), (0.08, 0.105, 0.08)]
-THISTLE_HEAD = [(0.42, 0.07, 0.3), (0.36, 0.06, 0.32), (0.46, 0.1, 0.27)]
-THISTLE_DRY = (0.3, 0.25, 0.17)
-HEATH = [(0.2, 0.08, 0.17), (0.24, 0.1, 0.2), (0.17, 0.07, 0.12), (0.26, 0.12, 0.13)]
-HEATH_TIP = [(0.42, 0.2, 0.38), (0.38, 0.16, 0.36), (0.34, 0.2, 0.24)]
+THISTLE_HEAD = [(0.25, 0.12, 0.19), (0.22, 0.11, 0.2), (0.27, 0.14, 0.17)]
+THISTLE_DRY = (0.15, 0.105, 0.07)
+HEATH = [_desat(c, 0.25) for c in [(0.2, 0.08, 0.17), (0.24, 0.1, 0.2), (0.17, 0.07, 0.12), (0.26, 0.12, 0.13)]]
+HEATH_TIP = [_desat(c, 0.4) for c in [(0.42, 0.2, 0.38), (0.38, 0.16, 0.36), (0.34, 0.2, 0.24)]]
 
 
 def tussock_tall():
@@ -1208,33 +1218,54 @@ def tussock_tall():
 
 
 def bracken():
-    """녹슨 고사리 덤불 (~1.0 m): 큰 고사리 잎 카드 7 장이 위로 솟았다가 바깥으로 젖혀진다 (5 장은 녹슨 구리빛, 2 장은 짙은 올리브) + 꺾인 마른 줄기 3"""
-    rng = random.Random(8202)
+    """녹슨 고사리 덤불 (~0.95 m). w9 (검토 wr4: 고른 줄무늬 'fern' 칸 잎이 2~8 m 에서 블라인드·빗처럼, 두 날개 V 자가 모든 포기에서 같았다):
+    잎 5 장이 고르지 않은 방위·길이·높이로 (한쪽이 길게 눕고 한쪽은 짧게 선다) 휘고, 잎마다 깃 = 작은 가시 잎 카드('thorn_leaf' 칸,
+    가장자리가 톱니라 알파가 고르지 않다) 를 엇갈려 붙이되 간격·길이를 흔들고 몇은 빠진다. 녹슨 갈색 (둘은 짙은 올리브) + 꺾인 마른 줄기 3"""
+    rng = random.Random(8212)
     G = _FGeo()
-    Hn = 1.1
-    for i in range(8):
-        az = i * 2 * math.pi / 8 + rng.uniform(-0.3, 0.3)
-        L = rng.uniform(0.95, 1.3)
-        th0 = math.radians(rng.uniform(4, 14))          # 줄기는 곧게 서고
-        th1 = math.radians(rng.uniform(92, 112))        # 잎은 바깥으로 눕듯이 펼쳐진다 (우산 모양 고사리 덤불)
-        pts = _fcurve(Vector((math.cos(az) * 0.05, math.sin(az) * 0.05, -0.03)), L, th0, th1, az, p=2.2, swirl=rng.uniform(-0.25, 0.25), floor=0.04)
-        side0 = Vector((-math.sin(az), math.cos(az), 0))
-        green = i in (2, 6)
+    Hn = 1.05
+    az0 = rng.uniform(0, 2 * math.pi)
+    azs, a_ = [], az0
+    for i in range(5):                                   # 고르지 않은 방위 (간격 40~110°)
+        azs.append(a_)
+        a_ += math.radians(rng.uniform(40, 110))
+    for i, az in enumerate(azs):
+        L = rng.uniform(0.55, 1.25) if i else 1.3       # 첫 잎이 가장 길게 눕는다
+        th0 = math.radians(rng.uniform(4, 20))
+        th1 = math.radians(rng.uniform(70, 118))
+        pts = _fcurve(Vector((math.cos(az) * 0.05, math.sin(az) * 0.05, -0.03)), L, th0, th1, az, p=rng.uniform(1.6, 2.6),
+                      swirl=rng.uniform(-0.35, 0.35), floor=0.04)
+        green = i == 2 or (i == 4 and rng.random() < 0.5)
         base = rng.choice(BRACKEN_GREEN if green else BRACKEN)
-        j = rng.uniform(0.85, 1.2)
-        Wd = 0.26 * L
-        # 아래 35% 는 잎 없는 줄기 (칸 가운데 좁게), 위쪽이 넓은 잎 (끝으로 좁아지는 세모꼴)
-        _fstrip(G, pts, [0.0, 0.2, 0.38, 0.55, 0.72, 0.88, 1.0], side0,
-                lambda s, Wd=Wd: Wd * (0.04 if s < 0.3 else (0.45 + 0.55 * min(1.0, (s - 0.3) / 0.2)) * (1 - 0.7 * max(0.0, s - 0.55) / 0.45)),
-                'fern', _fgrad(_fscl(base, 0.25), _fscl(base, 0.85 * j), _fscl(base, 1.25 * j), mid=0.4),
-                lambda s, L=L: s * L / Hn, fold=0.3, twist=rng.uniform(-0.4, 0.4))
+        j = rng.uniform(0.85, 1.15)
+        col = _fgrad(_fscl(base, 0.25), _fscl(base, 0.85 * j), _fscl(base, 1.2 * j), mid=0.4)
+        alf = lambda s, L=L: s * L / Hn
+        _ftube(G, pts, [0.0, 0.35, 0.7, 1.0], lambda s: 0.006 * (1 - 0.6 * s), 3, col, alf)       # 잎줄기
+        Wd = rng.uniform(0.2, 0.27) * L                  # 깃 길이 (잎 가운데에서 가장 길다)
+        s = rng.uniform(0.3, 0.38)
+        k = 0
+        while s < 0.97:
+            p = _fat(pts, s)
+            t = (_fat(pts, min(1.0, s + 0.03)) - _fat(pts, max(0.0, s - 0.03))).normalized()
+            side = Vector((-math.sin(az), math.cos(az), 0.0))
+            side = (side - t * side.dot(t)).normalized()
+            for sd in (-1, 1):
+                if rng.random() < 0.14:                  # 빠진 깃 (마르거나 꺾임)
+                    continue
+                ln = Wd * (0.35 + 0.65 * math.sin(math.pi * min(1.0, (s - 0.25) / 0.75)) ** 0.8) * rng.uniform(0.75, 1.15) * 1.15
+                d = (side * sd * 0.82 + t * rng.uniform(0.35, 0.6) - _UP * rng.uniform(0.0, 0.25)).normalized()
+                lp = [p + d * (ln * q / 3.0) + _UP * (-0.03 * ln * (q / 3.0) ** 2) for q in range(4)]
+                _fstrip(G, lp, [0.0, 1.0], t * sd, lambda s_, ln=ln: 0.13 * ln,          # 한 장 카드 (가시 잎 칸을 좁게 → 가늘고 뾰족한 깃)
+                        'thorn_leaf', lambda s_, s=s: col(min(1.0, s + 0.1 * s_)), lambda s_, s=s: alf(s))
+            s += rng.uniform(0.055, 0.1)
+            k += 1
     for i in range(3):                                   # 꺾인 마른 줄기 (잎이 떨어진 고사리)
         az = rng.uniform(0, 2 * math.pi)
-        L = rng.uniform(0.6, 0.85)
+        L = rng.uniform(0.5, 0.85)
         pts = _fcurve(Vector((math.cos(az) * 0.06, math.sin(az) * 0.06, -0.01)), L, math.radians(rng.uniform(5, 15)),
                       math.radians(rng.uniform(70, 110)), az, p=4.0)
         _ftube(G, pts, [0.0, 0.5, 0.8, 1.0], lambda s: 0.005 * (1 - 0.5 * s), 3,
-               _fgrad((0.05, 0.03, 0.02), (0.22, 0.12, 0.05), (0.3, 0.17, 0.07)), lambda s, L=L: s * L / Hn)
+               _fgrad((0.05, 0.03, 0.02), (0.17, 0.11, 0.06), (0.22, 0.15, 0.08)), lambda s, L=L: s * L / Hn)
     return _fexport("bracken", G)
 
 
@@ -1291,39 +1322,27 @@ def thistle():
 
 
 def heath_mound():
-    """히스 둔덕 (~1.2 m 폭, 키 0.5 m): 낮은 둥근 덩이 (짙은 자두빛 반구) 위에 짧은 잔가지 카드 22 쌍이 바깥으로 비스듬히 선다. 끝은 연보라, 몇은 녹슨 갈색"""
-    rng = random.Random(8404)
+    """히스 둔덕 (~1.2 m 폭, 키 0.5 m). w9 (검토 wr4: 밑동 반구가 2~5 m 에서 매끈한 다면체로 보여 '갈색 빵 위에 보라 털'):
+    반구를 없애고 잔가지 카드 44 쌍을 땅에서 바로 세운다 (가운데는 짧고 곧게 빽빽이, 바깥은 길고 비스듬히 → 둥근 덩이 윤곽은 잔가지 끝이 만든다).
+    밑동은 아주 짙은 흙빛, 끝은 채도를 덜어 낸 연보라, 몇은 녹슨 갈색"""
+    rng = random.Random(8414)
     G = _FGeo()
     Hn = 0.55
-    Rm, Hm = 0.55, 0.3                                   # 반구 덩이 (안이 비쳐 보이지 않게)
-    rings = []
-    for j, (rr, zz) in enumerate(((Rm * 1.02, -0.03), (Rm * 0.8, Hm * 0.62), (Rm * 0.42, Hm * 0.95))):
-        cdk = _fscl((0.13, 0.07, 0.07), 0.3 + 0.12 * j)     # 덩이 속은 짙은 흙빛 자두색 (단색 칸이 밝아 아주 어둡게)
-        rings.append([G.vert((math.cos(2 * math.pi * k / 8 + j * 0.2) * rr * rng.uniform(0.92, 1.08),
-                              math.sin(2 * math.pi * k / 8 + j * 0.2) * rr * rng.uniform(0.92, 1.08), zz),
-                             atlas_uv('solid', 0.5, 0.5), (*cdk, 0.0)) for k in range(8)])
-    topv = G.vert((0, 0, Hm), atlas_uv('solid', 0.5, 0.5), (*_fscl((0.13, 0.07, 0.07), 0.55), 0.0))
-    for j in range(2):
-        A, B = rings[j], rings[j + 1]
-        for k in range(8):
-            G.face((A[k], A[(k + 1) % 8], B[(k + 1) % 8], B[k]))
-    for k in range(8):
-        G.face((rings[2][k], rings[2][(k + 1) % 8], topv))
-    for i in range(28):                                  # 잔가지 카드 (grass_card 칸 = 끝이 갈라진 짧은 잔가지 묶음)
-        r = Rm * math.sqrt(rng.uniform(0.05, 1.0)) * 0.98
+    Rm = 0.58
+    for i in range(44):                                  # 잔가지 카드 (grass_card 칸 = 끝이 갈라진 짧은 잔가지 묶음)
+        r = Rm * math.sqrt(rng.uniform(0.0, 1.0)) * 0.95
         a = rng.uniform(0, 2 * math.pi)
-        z0 = Hm * (1 - (r / Rm) ** 2) ** 0.5 * 0.8 - 0.04
-        root = Vector((math.cos(a) * r, math.sin(a) * r, z0))
-        L = rng.uniform(0.26, 0.38) * (1.15 - 0.35 * r / Rm)
-        lean = math.radians(10 + 55 * r / Rm + rng.uniform(-8, 8))
+        root = Vector((math.cos(a) * r, math.sin(a) * r, -0.03))
+        L = rng.uniform(0.34, 0.5) * (1.12 - 0.42 * r / Rm)
+        lean = math.radians(6 + 52 * r / Rm + rng.uniform(-8, 8))
         base = rng.choice(HEATH)
-        tip = rng.choice(HEATH_TIP) if rng.random() > 0.2 else (0.32, 0.18, 0.08)
+        tip = rng.choice(HEATH_TIP) if rng.random() > 0.22 else (0.26, 0.16, 0.09)
         for q in range(2):                               # 엇갈린 두 장
             az = rng.uniform(0, 2 * math.pi) + q * math.pi / 2
-            pts = _fcurve(root, L, lean * 0.6, lean, a, p=1.5, n=6)
+            pts = _fcurve(root, L, lean * 0.5, lean, a, p=1.5, n=6)
             W_ = rng.uniform(0.1, 0.14)
-            _fstrip(G, pts, [0.0, 0.55, 1.0], Vector((-math.sin(az), math.cos(az), 0.0)), lambda s, W_=W_: W_ * (0.8 + 0.3 * s), 'grass_card',
-                    _fgrad(_fscl(base, 0.5), base, tip, mid=0.5), lambda s, L=L, z0=z0: (z0 + s * L) / Hn * 0.6)
+            _fstrip(G, pts, [0.0, 0.55, 1.0], Vector((-math.sin(az), math.cos(az), 0.0)), lambda s, W_=W_: W_ * (0.75 + 0.35 * s), 'grass_card',
+                    _fgrad((0.03, 0.02, 0.022), _fscl(base, 0.75), tip, mid=0.45), lambda s, L=L: s * L / Hn * 0.6)
     return _fexport("heath_mound", G)
 
 
